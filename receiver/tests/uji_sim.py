@@ -366,6 +366,22 @@ def test_pindai_ulang():
         return "putaran dihitung dari nol"
 
 
+def test_pindai_terlewat():
+    """Yang sudah ditemukan tetap terdaftar walau putaran berikutnya melewatkannya. Pindai baru mulai dari daftar kosong."""
+    scene = Scene(D1, "vtx 5658 NTSC 1")
+    with Rx(scene, 1, "2.2") as rx:
+        listed = lambda r, tag: r.status.get("tag") == tag and [p["mhz"] for p in r.status["radio"]["pilots"]]
+        rx.send("pindai analog 1")
+        rx.until(lambda r: listed(r, 1), 8, "ketemu")
+        scene.write(D1)
+        rx.until(lambda r: r.status["radio"]["passes"] >= 3, 15, "tiga putaran")
+        assert listed(rx, 1), "temuan putaran pertama hilang karena putaran berikutnya melewatkannya"
+        rx.send("pindai analog 2")
+        rx.until(lambda r: r.status.get("tag") == 2, 2, "pindai kedua")
+        assert not listed(rx, 2), "temuan pindai sebelumnya terbawa"
+        return "temuan bertahan sampai pindainya selesai, lalu dilupakan"
+
+
 def test_usb3():
     """Dongle di USB 2 pindah ke USB 3 di jalur lain. Yang tidak bisa pindah ditolak dengan alasannya."""
     scene = Scene("dongle 1 3 480 02:00:00:00:00:07 pindah:2:1", "vtx 5658 NTSC 5")

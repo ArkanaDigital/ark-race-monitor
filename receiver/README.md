@@ -35,6 +35,7 @@ python3 receiver/tests/uji_sim.py receiver/keluaran/ark-rx-sim
 
 - **Dongle dipilih lewat bus dan port.** Kepyur membuka dongle pertama yang ditemukan. Itu bisa menukar pilot ketika beberapa dongle identik terpasang.
 - **Pemindaian dan status dibuka untuk program lain**, dan setiap gambar membawa nomor bidang serta waktu tibanya dari USB.
+- **Pemancar yang ditemukan tetap terdaftar sampai pindainya selesai.** Di Kepyur satu putaran yang melewatkannya langsung menghapusnya dari daftar.
 - **Bidang analog dikirim apa adanya.** Penyatuan kedua bidang dikerjakan GPU aplikasi. Lihat [hasil pengukuran](../docs/pengukuran.md).
 - **Semut dari kanal yang sudah kosong tidak dikirim.** Kepyur menahan kunci sampai lima detik setelah sinyalnya hilang, supaya gambar cepat kembali. Bidang yang digambar selama itu ditandai dan dibuang di sini.
 - **Penerima didahulukan macOS** ([priority.c](src/priority.c)). Dua utas pembaca USB memakai kelas waktu nyata seperti audio, dan dekodernya prioritas tinggi. Tanpa itu sampel HDZero kadang hilang dan gambar terlambat ketika Mac sedang sibuk.

@@ -25,7 +25,7 @@ index b766a37..8e88d8b 100644
  };
  using FrameSink = std::function<void(const Frame &)>;
 diff --git a/native/radio/radio.cpp b/native/radio/radio.cpp
-index e588b27..e58fdfa 100644
+index e588b27..d7ea240 100644
 --- a/native/radio/radio.cpp
 +++ b/native/radio/radio.cpp
 @@ -17,6 +17,10 @@
@@ -164,7 +164,15 @@ index e588b27..e58fdfa 100644
      _gain_now = s.agc ? -1 : s.gain_db;
    }
    _rx->set(s);
-@@ -291,6 +316,25 @@ void Radio::watch(double hz) {
+@@ -279,6 +304,7 @@ void Radio::survey(bool low_band) {
+   _band.forget(5300e6, 6000e6, now_ms() - 60000);  // (as fpvDROID's sweep start; the toggle too, for a stale L picture)
+   if (_mode == Mode::Scan && _loop) return;  // (read at the next pass's start)
+   _loop = true, _passes = 0;
++  _pilots.clear();  // Ark: a scan lists what it found itself, also when a later pass misses it once
+   _mode = Mode::Scan;
+   _mode_epoch++;
+ }
+@@ -291,6 +317,25 @@ void Radio::watch(double hz) {
    _mode_epoch++;
  }
  
@@ -190,7 +198,7 @@ index e588b27..e58fdfa 100644
  void Radio::stream_test(int rate_sel, double seconds) {
    std::lock_guard<std::mutex> l(_m);
    _mode = Mode::Test;
-@@ -403,6 +447,7 @@ void Radio::dsp_loop() {
+@@ -403,6 +448,7 @@ void Radio::dsp_loop() {
        }
        if (!reopen()) {
          KP_LOGE("radio: receiver stopped: %s", rs.last_fault.c_str());
@@ -198,7 +206,7 @@ index e588b27..e58fdfa 100644
          break;
        }
        faults = 0, fault_banks = ~0ull, reopen_banks = _banks;
-@@ -427,7 +472,17 @@ void Radio::dsp_loop() {
+@@ -427,7 +473,17 @@ void Radio::dsp_loop() {
        _ants = 1;
        _ant_active = -1;
        _gen_seen = ~0u;
@@ -217,7 +225,7 @@ index e588b27..e58fdfa 100644
          double hz;
          {
            std::lock_guard<std::mutex> l(_m);
-@@ -464,6 +519,11 @@ void Radio::dsp_loop() {
+@@ -464,6 +520,11 @@ void Radio::dsp_loop() {
      case Mode::Watch: watch_analog(b); break;
      case Mode::Scan: handle_scan(b); break;
      case Mode::Test: handle_test(b); break;
@@ -229,6 +237,14 @@ index e588b27..e58fdfa 100644
      case Mode::Idle: break;
      }
      {
+@@ -525,7 +586,6 @@ void Radio::scan_found(const std::vector<Pilot> &found, bool last) {
+   merge_pilots(_pilots, found);
+   if (!last || _mode_epoch != _epoch_seen) return;  // (a mode asked for meanwhile stands)
+   if (_loop) {  // (scan_next has started the next pass: _loop changes only with a new mode)
+-    drop_unseen(_pilots, _scan_t0_ms);
+     _passes++;
+     _scan_t0_ms = now_ms();
+     KP_LOGI("scan: pass %llu done, %zu pilot(s) listed", (unsigned long long)_passes, _pilots.size());
 @@ -645,7 +705,7 @@ std::string Radio::status_json() {
    if (_rx) rs = _rx->status();
    const int64_t t = now_ms();
@@ -256,7 +272,7 @@ index e588b27..e58fdfa 100644
    }
    o << "]}";
 diff --git a/native/radio/radio.h b/native/radio/radio.h
-index 4b7693e..c6234e9 100644
+index 4b7693e..cbb3133 100644
 --- a/native/radio/radio.h
 +++ b/native/radio/radio.h
 @@ -13,6 +13,7 @@
@@ -281,7 +297,18 @@ index 4b7693e..c6234e9 100644
    void close();
    bool is_open() const;
    bool superspeed() const;
-@@ -68,6 +76,19 @@ public:
+@@ -60,14 +68,27 @@ public:
+   // not watched.
+   void scan(double prefer_hz = 0);
+   // The looping scan (the Android apps): pass after pass over the bands, nothing watched, each pass's spectrum into
+-  // the band picture (spectrum_json). A pass is the common bands, then the low band when low_band; after each pass the
+-  // pilots it did not see are dropped (rules.h drop_unseen). Called while one runs: only the flag changes, from the
+-  // next pass on (no new pass, the list kept). scan(), watch() and stop_scan() end it.
++  // the band picture (spectrum_json). A pass is the common bands, then the low band when low_band. Ark: the list starts
++  // empty and keeps what any pass found. Called while one runs: only the flag changes, from the next pass on (no new
++  // pass, the list kept). scan(), watch() and stop_scan() end it.
+   void survey(bool low_band);
+   // Tune to hz and decode it. Needs no scan and nothing has to be there.
    void watch(double hz);
    void stream_test(int rate_sel, double seconds);
    void idle();

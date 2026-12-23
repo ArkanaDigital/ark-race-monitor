@@ -342,8 +342,6 @@ struct Pilot {
     std: String,
     snr: f64,
     lock: f64,
-    /// Detik sejak terakhir terlihat.
-    age_s: f64,
 }
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
@@ -1239,10 +1237,7 @@ impl Boss {
             let passes = if c.view.kind == Kind::Low { 2 } else { 3 };
             let step = r.scan_step as f32 / r.scan_steps.max(1) as f32;
             c.view.progress = ((r.passes as f32 + step) / passes as f32).min(1.);
-            // Radio masih mengingat temuan pindai sebelumnya sampai putaran pertama selesai.
-            let since = c.since.elapsed().as_secs_f64() + 1.;
-            let fresh = r.pilots.iter().filter(|p| p.age_s <= since);
-            c.view.hits = analog_hits(fresh);
+            c.view.hits = analog_hits(&r.pilots);
             r.passes >= passes
         };
         if done {
@@ -1517,9 +1512,9 @@ fn hdz_hit(f: &HdzFound) -> Option<Hit> {
 }
 
 /// Satu baris per kanal, dari sinkronisasi video yang paling stabil.
-fn analog_hits<'a>(pilots: impl IntoIterator<Item = &'a Pilot>) -> Vec<Hit> {
+fn analog_hits(pilots: &[Pilot]) -> Vec<Hit> {
     let mut hits: Vec<Hit> = Vec::new();
-    let mut found: Vec<&Pilot> = pilots.into_iter().filter(|p| !p.std.is_empty()).collect();
+    let mut found: Vec<&Pilot> = pilots.iter().filter(|p| !p.std.is_empty()).collect();
     found.sort_by(|a, b| {
         (b.lock, b.snr)
             .partial_cmp(&(a.lock, a.snr))
@@ -1667,7 +1662,6 @@ mod tests {
             std: std.into(),
             snr,
             lock,
-            age_s: 0.,
         };
         let hits = analog_hits(&[
             p(5740.4, "PAL 4 bidang", 0.5, 30.),
