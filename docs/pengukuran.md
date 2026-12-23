@@ -2,7 +2,7 @@
 
 Diukur pada 24 Desember 2026 di MacBook Pro M3 Pro dengan RAM 18 GB, layar 120 Hz dan macOS 26.6. Program lain di laptop itu tetap berjalan. Dongle dan pemancarnya simulasi. Dekoder, jalur gambar dan aplikasinya yang sebenarnya. Hasil dengan dongle fisik ada di [bagiannya sendiri](#dongle-fisik).
 
-Setiap sumber mengirim gambar bergerak dengan nomor sumber dan nomor bidangnya sendiri. Nomor 158.291 gambar terbaca di semua uji di halaman ini. Tidak satu pun tampil di slot pilot lain dan tidak ada yang mundur.
+Setiap sumber mengirim gambar bergerak dengan nomor sumber dan nomor bidangnya sendiri. Nomor 179.666 gambar terbaca di semua uji layar di halaman ini. Tidak satu pun tampil di slot pilot lain dan tidak ada yang mundur.
 
 ## Empat sumber selama 10 menit
 
@@ -55,6 +55,21 @@ Empat sumber selama 50 detik dengan empat gangguan bergantian. Pilot yang sedang
 | Dongle pilot 2 hanya sanggup mengirim setengah laju | 25 gambar per detik, tanpa antrean yang menumpuk |
 
 Umur gambar saat tampil di layar tetap 17 sampai 18 ms pada p95.
+
+## Ubah ukuran dan layar penuh
+
+Empat sumber terus berjalan selagi tampilannya diganti berurutan, di layar Retina. Setiap keadaan diukur 4 detik. Angkanya untuk pilot 1 / 2 / 3 / 4.
+
+| Keadaan | Diterima per detik | Ditampilkan per detik | Dilewati |
+|---|---:|---:|---:|
+| Jendela 1440 × 900 | 60 / 50 / 60 / 60 | 60 / 50 / 60 / 60 | 0 |
+| Diperkecil ke 900 × 600 | 60 / 50 / 60 / 60 | 60 / 50 / 60 / 60 | 0 |
+| Diperbesar lagi | 60 / 50 / 60 / 60 | 60 / 50 / 60 / 60 | 0 |
+| Layar penuh | 60 / 50 / 60 / 60 | 60 / 50 / 60 / 60 | 0 |
+| Layar penuh, hanya pilot 3 | 60 / 50 / 60 / 60 | – / – / 60 / – | 0 |
+| Kembali ke jendela dan kisi | 60 / 50 / 60 / 60 | 60 / 50 / 60 / 60 | 0 |
+
+Keempat proses penerima tetap proses yang sama dari awal sampai akhir, jadi tidak ada dongle yang dibuka ulang. Pilot yang sedang tidak tampil tetap diterima. Tiap keadaan bisa diulang sendiri dengan `--ukuran` dan `--tekan` di [bench/uji_layar.py](../bench/uji_layar.py).
 
 ## Prioritas penerima
 
