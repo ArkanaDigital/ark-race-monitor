@@ -302,6 +302,7 @@ mod tests {
         p.slots[2].receiver = Some(Receiver::at(port("2.2"), 5000, Some("02:00".into())));
         p.save(&path).unwrap();
         assert_eq!(Profile::load(&path), (p, None));
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -322,6 +323,7 @@ mod tests {
         fs::write(&path, "{").unwrap();
         fs::write(backup(&path), "{").unwrap();
         assert_eq!(Profile::load(&path).0, Profile::default());
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -363,5 +365,6 @@ mod tests {
             (p.slots[4].name.as_str(), p.slots[4].check()),
             ("Pilot 5", Ok(()))
         );
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

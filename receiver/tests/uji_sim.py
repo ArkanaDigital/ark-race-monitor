@@ -159,11 +159,14 @@ class Rx:
             self.p.kill()
 
 
+WORK = tempfile.TemporaryDirectory(prefix="ark-sim-")  # terhapus sendiri saat uji selesai
+
+
 class Scene:
     def __init__(self, *lines):
-        f = tempfile.NamedTemporaryFile("w", delete=False, prefix="ark-sim-")
-        self.path, self.lines = f.name, list(lines)
-        f.close()
+        f, self.path = tempfile.mkstemp(dir=WORK.name)
+        os.close(f)
+        self.lines = list(lines)
         self.write()
 
     def write(self, *lines):

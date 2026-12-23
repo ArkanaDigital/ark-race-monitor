@@ -1727,6 +1727,11 @@ mod tests {
         scene: PathBuf,
         profile: PathBuf,
     }
+    impl Drop for Rig {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(self.scene.parent().unwrap());
+        }
+    }
     const DONGLES: &str = "dongle 1 1 5000 02:00:00:00:00:01\ndongle 2 1 5000 02:00:00:00:00:02\n";
     const AIR: &str = "vtx 5658 NTSC 1\nvtx 5732 PAL 2\nvtx 5843 HDZ720 3\n";
 
