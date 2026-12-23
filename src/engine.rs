@@ -671,7 +671,10 @@ pub fn helper() -> Option<PathBuf> {
         return Some(PathBuf::from(p)).filter(|p| p.is_file());
     }
     let beside = std::env::current_exe().ok()?.with_file_name("ark-rx");
-    let built = PathBuf::from("receiver/keluaran/ark-rx");
+    let built = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/receiver/keluaran/ark-rx"
+    ));
     [beside, built].into_iter().find(|p| p.is_file())
 }
 
