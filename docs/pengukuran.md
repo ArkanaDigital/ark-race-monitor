@@ -1,6 +1,6 @@
 # Hasil pengukuran
 
-Diukur pada 24 Desember 2026 di MacBook Pro M3 Pro dengan RAM 18 GB, layar 120 Hz dan macOS 26.6. Program lain di laptop itu tetap berjalan. Dongle dan pemancarnya simulasi. Dekoder, jalur gambar dan aplikasinya yang sebenarnya. Hasil dengan dongle fisik ada di [bagiannya sendiri](#dongle-fisik).
+Diukur pada 24 Desember 2026 di MacBook Pro M3 Pro dengan RAM 18 GB, layar 120 Hz dan macOS 26.6. Program lain di laptop itu tetap berjalan. Dongle dan pemancarnya simulasi. Dekoder, jalur gambar dan aplikasinya yang sebenarnya. Hasil dengan dongle fisik, termasuk gambar langsung dari udara, ada di [bagiannya sendiri](#dongle-fisik).
 
 Setiap sumber mengirim gambar bergerak dengan nomor sumber dan nomor bidangnya sendiri. Nomor 179.666 gambar terbaca di semua uji layar di halaman ini. Tidak satu pun tampil di slot pilot lain dan tidak ada yang mundur.
 
@@ -143,7 +143,24 @@ Semuanya lulus lima putaran berturut-turut di Mac mini M2 Pro. Penerimanya juga 
 
 ## Dongle fisik
 
-Diuji dengan satu TP-Link Archer T3U Plus di USB 3. Tidak ada pemancar yang menyala selama pengujian.
+Diuji dengan satu TP-Link Archer T3U Plus di USB 3.
+
+### Gambar langsung dari udara
+
+Pemancarnya satu whoop dengan kamera analog NTSC dan OSD Betaflight di R1, seruangan dengan dongle.
+
+| Yang diperiksa | Hasil |
+|---|---|
+| Gambar pertama setelah kanalnya dibuka | 0,17 detik |
+| Diterima dan ditampilkan aplikasi selama terkunci | 59 sampai 60 gambar per detik |
+| Sampel hilang selama 20 detik | 0 dari 48.765 potongan |
+| Siap digambar sejak baris terakhir tiba lewat USB, p50 / p95 / p99 | 0,9 / 1,2 / 2,2 ms |
+| Beban dekoder | Sekitar 11 % satu inti CPU |
+| Pemancar dimatikan, lalu dinyalakan lagi 15 detik kemudian | **Sinyal hilang**, lalu gambarnya kembali sendiri |
+
+Teks OSD tajam dan garis tegak tetap lurus. Bintik halus di gambarnya berasal dari kamera: di dalam ikon OSD simpangannya 4 dari 255, di bagian kamera 23 sampai 26.
+
+### Tanpa pemancar
 
 | Yang diperiksa | Hasil |
 |---|---|
@@ -156,7 +173,7 @@ Diuji dengan satu TP-Link Archer T3U Plus di USB 3. Tidak ada pemancar yang meny
 
 ## Belum diverifikasi
 
-- Gambar analog dan HDZero langsung dari udara, termasuk OSD HDZero.
+- Gambar HDZero langsung dari udara, termasuk OSD-nya.
 - Empat dongle fisik sekaligus, dan beberapa dongle pada satu pengendali USB.
 - Dongle fisik yang dipindahkan aplikasi ini dari USB 2 ke USB 3.
 - Latensi kamera ke layar. Itu perlu alat ukur optik.
