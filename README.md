@@ -1,33 +1,136 @@
+<div align="center">
+<img src="docs/gambar/ikon.webp" alt="" width="120">
+
 # Ark Race Monitor
 
-Prototipe monitor lomba FPV berbasis **Rust, egui dan eframe 0.37**. Buka [prompt implementasi](PROMPT-OPUS.md) untuk melanjutkan integrasi penerima, atau [hasil uji dekoder](bench/README.md) untuk melihat perbandingan analog.
+**Every pilot's video on one screen**
 
-## Mencoba prototipe
+A native race monitor for FPV events on Apple Silicon Macs. Four or nine live feeds,<br>analog and HDZero side by side, one inexpensive USB dongle per pilot.
 
-Jalankan `cargo run --locked --release` pada host pengembangan. Gambar di `design/demo/` adalah sembilan sudut lintasan sintetis yang dibuat untuk pratinjau. Semuanya statis. Prototipe tidak mengakses USB, kamera, radio atau jaringan. Pengaturan berlaku selama aplikasi terbuka.
+[Try the demo](#try-it-without-hardware) · [Go live](#go-live) · [Measured](#measured) · [How it works](#how-it-works) · [Bahasa Indonesia](README.id.md)
 
-| Aksi | Hasil |
+*Powered by Arkana & Throttle Warriors*
+
+</div>
+
+![Four pilots in the 2 × 2 grid](docs/gambar/empat.webp)
+
+## What it does
+
+- **Four or nine pilots at once.** Mix NTSC, PAL and HDZero freely in a 2 × 2 or 3 × 3 grid. Click a picture or press its number to see that pilot full size.
+- **A clean view for the audience.** Press `A` and everything but the pictures, names and numbers disappears.
+- **Low delay by design.** The newest picture always wins and nothing queues up. Fields are joined on the GPU without waiting for the next one. See [the numbers](#measured).
+- **It finds the channels.** Scan Raceband, the other 5.8 GHz bands or Low Band for analog, and R1 to R8 for real HDZero pictures. Scans use a spare dongle, or ask before pausing a pilot.
+- **Pilots stay in their own slot.** Dongles are recognised by their address, not by the order they were plugged in. When in doubt, the app asks instead of guessing.
+- **Trouble stays in one slot.** Every dongle has its own receiver process. Unplug one and the others keep running.
+- **Status you can trust.** Searching, locked, old picture, signal lost and unplugged all look different. A live slot never shows demo footage, and a value nobody measured is a dash.
+- **English and Indonesian**, switchable while it runs.
+
+| | |
 |---|---|
-| Buka aplikasi | Empat pilot pada kisi 2×2 |
-| Pilih 3×3 | Sembilan pilot |
-| Klik gambar atau tekan angka pilot | Fokus satu pilot di layar penuh |
-| Klik lagi atau tekan Esc | Kembali ke kisi sebelumnya |
-| F | Ganti mode jendela dan layar penuh |
-| Sumber video | Pilih slot, nama pilot, penerima, sistem dan kanal |
-| Deteksi USB | Tampilkan sepuluh penerima contoh |
-| Pindai analog atau Verifikasi kanal | Simulasikan pemakaian penerima cadangan dan tampilkan hasil |
-| Terapkan | Simpan perubahan di memori dan peringatkan jika ada frekuensi ganda |
+| ![Nine pilots](docs/gambar/sembilan.webp) Nine pilots in the 3 × 3 grid | ![One pilot full size](docs/gambar/penuh.webp) One pilot, full size |
+| ![Video sources](docs/gambar/sumber.webp) Assign dongles and scan for channels | ![Performance panel](docs/gambar/performa.webp) See where every millisecond goes |
 
-## Keputusan teknis
+The race pictures are built-in demo images. The other pictures come from simulated transmitters.
 
-Pertahankan tekstur native egui dan gunakan jalur analog Studio sebagai titik awal. Dalam [uji I/Q sintetis](bench/results.csv) empat proses, dekoder ini memakai sekitar 27% waktu CPU yang dibutuhkan konfigurasi PlayRX yang diuji. Biaya filter dan ukuran keluaran berbeda. Kualitas visual, latensi di Mac dan HDZero masih perlu diuji dengan masukan sebanding.
+## Try it without hardware
 
-- [PlayRX 0.9.3.74](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/README.md#L18-L75) menyediakan hingga delapan video. [Kode pengelola slot](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/src/feeds/feed_server.h#L23-L30) cocok dipelajari untuk menjaga nomor pilot tetap stabil. Monitor ini menyiapkan sembilan slot sendiri.
-- [Mode latensi rendah per baris](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/README.md#L41-L65) khusus Windows. Jalur Live biasa [mengirim JPEG](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/src/feeds/feed_server.cpp#L590-L626) ke [penampil web](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/web/arx.js#L199-L233).
-- [Pemindaian analog](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/src/radio/radio.cpp#L924-L982) dan [pemilihan format HDZero](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/README.md#L67-L76) perlu indikator berbeda. Pada HDZero konfirmasi gambar valid pada kanal Raceband. Deteksi energi saja belum membuktikan ada video digital.
-- [Kepyur pada versi Studio](https://github.com/gilankpam/kepyur/blob/16139da7e41820cfb44cda711f23e8c7dbb2c30c/native/tools/kp_live.cpp#L82-L96) memakai `radio.open(-1)`. Pilih dongle tertentu sebelum mengaktifkan banyak sumber agar pilot tidak tertukar ketika USB disambung ulang.
-- Dalam rancangan satu dongle per kanal, siapkan empat penerima untuk empat pilot. Pemindaian tanpa menjeda keempat sumber memakai penerima kelima. [Panduan USB PlayRX](https://github.com/scerstt/PlayRX/blob/c7c4f1020a2debfa18ca53963ff449ce23a9096d/README.md#L133-L140) memperkirakan sekitar dua penerima per pengendali USB 3. Hitung pengendali independen dan periksa beban nyata sebelum membeli banyak dongle. Jumlah port hub sendiri belum menentukan kapasitas.
+You need [Rust](https://rustup.rs) 1.95 or newer.
 
-## Uji pengembangan
+```bash
+git clone https://github.com/ArkanaDigital/ark-race-monitor.git
+cd ark-race-monitor
+cargo run --release -- --demo
+```
 
-Gunakan `cargo fmt --check`, `cargo test --locked` dan `cargo clippy --locked --all-targets -- -D warnings`. Cek manual tampilan 2×2, pilih 3×3, klik pilot 09, tekan Esc, buka Sumber video dan coba kedua jenis pencarian. Hasil simulasi harus muncul tanpa menggerakkan mouse. Pengujian ini terpisah dari pengukuran dekoder di direktori `bench/`.
+## Go live
+
+**You need** an Apple Silicon Mac with macOS 13.3 or newer, and one TP-Link Archer T3U Plus (USB ID `2357:0138`) per pilot. No driver is needed.
+
+Build the app once. This also downloads and builds the open source receiver code at pinned versions, and needs the Xcode Command Line Tools and CMake (`brew install cmake`).
+
+```bash
+./bangun.sh
+```
+
+```bash
+open "dist/Ark Race Monitor.app"
+```
+
+Then plug in the dongles, press `S` for **Video sources**, and give each slot a pilot name, a video type, a channel and a dongle.
+
+Raw radio samples cross the USB cable and the Mac does the decoding, so spread the dongles over the Mac's USB ports:
+
+| Source | USB load | Per 5 Gbps controller |
+|---|---:|---:|
+| Analog | 160 MB/s | 2 dongles |
+| HDZero | 320 MB/s | 1 dongle |
+
+The app shows the load on every controller and turns amber when one is too busy. More in the [connection guide](docs/sambungan.md) (Indonesian).
+
+| Key | Action |
+|---|---|
+| `1` to `9` | Show one pilot full size |
+| `Esc` | Back to the grid |
+| `F` | Full screen |
+| `S` | Video sources |
+| `A` | Audience view |
+| `P` | Performance |
+
+## Measured
+
+<!-- hasil-uji -->
+Four simulated transmitters through the real decoders for ten minutes, on a MacBook Pro M3 Pro with other programs running:
+
+| | NTSC / PAL / HDZero 720p60 / NTSC |
+|---|---|
+| Pictures received per second | 59.9 / 50.0 / 60.0 / 59.9 |
+| Pictures shown per second | 59.9 / 49.9 / 59.9 / 59.9 |
+| Skipped for a newer one | 0.14 % of 137,925 |
+| From the end of the picture arriving over USB until macOS shows it | 11–14 ms median, 15–17 ms p95 |
+| App | 20 % of one CPU core, 126 MB of memory at the start, 87 MB at the end |
+
+The camera, the radio link and the display panel are not part of that time, so this is not a glass-to-glass figure.
+
+**Not verified yet:** live analog and HDZero from the air, and four physical dongles at once. One physical dongle was tested without a transmitter. It streams at the analog and the HDZero rate, scans, and returns to its channel. Every number, the method and the full list of open points are in [docs/pengukuran.md](docs/pengukuran.md) (Indonesian).
+<!-- /hasil-uji -->
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[USB dongle] -->|raw samples| B[ark-rx<br>one process per dongle]
+  B -->|decoded picture| C[(shared memory<br>newest wins)]
+  C --> D[Ark Race Monitor<br>Rust and egui]
+  D -->|join fields on the GPU| E[Screen]
+```
+
+The app is written in Rust with egui. There is no web view and no local server. Receiving and decoding happen in [`ark-rx`](receiver/README.md), a small C++ program built on [Kepyur](https://github.com/gilankpam/kepyur) for analog and [fpvDROID](https://github.com/Auburn/fpvDROID) for HDZero. It only receives.
+
+`receiver/keluaran/ark-rx-sim` is the same program with simulated dongles and transmitters but the real decoders. It makes the whole path testable on any Mac:
+
+```bash
+python3 bench/uji_layar.py --sumber 4 --detik 60
+```
+
+## Contributing
+
+Run these before sending a change:
+
+```bash
+cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+```
+
+```bash
+python3 receiver/tests/uji_sim.py receiver/keluaran/ark-rx-sim
+```
+
+Code comments and the deeper documents are in Indonesian. Issues and pull requests are welcome in either language.
+
+## Licence and credits
+
+- The app is [MIT](LICENSE). The receiver in `receiver/` is a separate program under [GPL-2.0](receiver/LICENSE), like the projects it builds on. The full list is in [receiver/README.md](receiver/README.md#asal-kode-dan-lisensi).
+- Thanks to the people behind Kepyur, fpvDROID, wifi-sdr, devourer and PlayRX, whose open work makes this possible.
+- The interface takes its cues from [SolidCraft](https://github.com/tangency-labs/solidcraft). Text is set in [IBM Plex](https://github.com/IBM/plex).
+
+Please show only pilots who agreed to be on screen. This project is not affiliated with TP-Link, Realtek, HDZero or the projects above.
