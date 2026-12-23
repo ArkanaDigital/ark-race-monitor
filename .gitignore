@@ -4,3 +4,8 @@
 /bench/out/
 *.cs16
 .DS_Store
+/dist/
+/receiver/sumber/
+/receiver/build/
+/receiver/keluaran/
+__pycache__/

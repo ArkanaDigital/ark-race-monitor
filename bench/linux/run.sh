@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux x86_64, dari direktori sementara berisi bench/ dan studio/analog/.
 set -euo pipefail
-test -f bench/field.cpp && test -f studio/analog/Cargo.toml
+test -f bench/linux/field.cpp && test -f studio/analog/Cargo.toml
 test ! -e out
 export CARGO_TARGET_DIR="$PWD/target"
 fetch_rev(){
@@ -30,7 +30,7 @@ done
 for impl in kp play; do
   defs=()
   if [[ $impl = play ]];then defs=(-DPLAY_RX);fi
-  g++ -std=c++20 -O3 -DNDEBUG -pthread -ffast-math "${defs[@]}" -I"$impl/native/dsp" bench/field.cpp "$impl"/native/dsp/*.o -o "field-$impl"
+  g++ -std=c++20 -O3 -DNDEBUG -pthread -ffast-math "${defs[@]}" -I"$impl/native/dsp" bench/linux/field.cpp "$impl"/native/dsp/*.o -o "field-$impl"
 done
 for noise in 0.12 0.28;do
   target/release/iqgen --frames 200 --rate 20 --seed 65 --noise "$noise" > "$noise.cs16"
@@ -57,5 +57,5 @@ for feeds in 1 4; do
     done
   done
 done
-node bench/summary.mjs > results.csv
+node bench/linux/summary.mjs > results.csv
 cat results.csv
