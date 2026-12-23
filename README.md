@@ -107,7 +107,7 @@ flowchart LR
 
 The app is written in Rust with egui. There is no web view and no local server. Receiving and decoding happen in [`ark-rx`](receiver/README.md), a small C++ program built on [Kepyur](https://github.com/gilankpam/kepyur) for analog and [fpvDROID](https://github.com/Auburn/fpvDROID) for HDZero. It only receives.
 
-`receiver/keluaran/ark-rx-sim` is the same program with simulated dongles and transmitters but the real decoders. It makes the whole path testable on any Mac:
+`receiver/keluaran/ark-rx-sim` is the same program with simulated dongles and transmitters but the real decoders. It makes the whole path testable on any Mac. After `./bangun.sh`, run:
 
 ```bash
 python3 bench/uji_layar.py --sumber 4 --detik 60
@@ -115,10 +115,10 @@ python3 bench/uji_layar.py --sumber 4 --detik 60
 
 ## Contributing
 
-Run these before sending a change:
+Run these before sending a change. The end-to-end tests use the simulator, so build it once with `receiver/bangun.sh`.
 
 ```bash
-cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && ARK_RX_SIM=receiver/keluaran/ark-rx-sim cargo test --locked
 ```
 
 ```bash

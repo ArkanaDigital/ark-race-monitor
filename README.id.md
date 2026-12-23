@@ -107,7 +107,7 @@ flowchart LR
 
 Aplikasinya ditulis dengan Rust dan egui, tanpa WebView dan tanpa server lokal. Penerimaan dan dekode dikerjakan [`ark-rx`](receiver/README.md), program C++ kecil yang memakai [Kepyur](https://github.com/gilankpam/kepyur) untuk analog dan [fpvDROID](https://github.com/Auburn/fpvDROID) untuk HDZero. Program ini hanya menerima.
 
-`receiver/keluaran/ark-rx-sim` adalah program yang sama dengan dongle dan pemancar simulasi, tetapi dekodernya asli. Dengan itu seluruh jalur bisa diuji di Mac mana pun:
+`receiver/keluaran/ark-rx-sim` adalah program yang sama dengan dongle dan pemancar simulasi, tetapi dekodernya asli. Dengan itu seluruh jalur bisa diuji di Mac mana pun. Setelah `./bangun.sh`, jalankan:
 
 ```bash
 python3 bench/uji_layar.py --sumber 4 --detik 60
@@ -115,10 +115,10 @@ python3 bench/uji_layar.py --sumber 4 --detik 60
 
 ## Ikut mengembangkan
 
-Jalankan ini sebelum mengirim perubahan:
+Jalankan ini sebelum mengirim perubahan. Uji dari ujung ke ujung memakai simulator, jadi bangun dulu sekali dengan `receiver/bangun.sh`.
 
 ```bash
-cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && ARK_RX_SIM=receiver/keluaran/ark-rx-sim cargo test --locked
 ```
 
 ```bash
