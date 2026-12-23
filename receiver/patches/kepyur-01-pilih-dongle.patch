@@ -1,3 +1,64 @@
+diff --git a/native/dsp/spectrum.cpp b/native/dsp/spectrum.cpp
+index fbc8723..aa29e31 100644
+--- a/native/dsp/spectrum.cpp
++++ b/native/dsp/spectrum.cpp
+@@ -164,20 +164,23 @@ std::vector<Hump> find_humps(const std::vector<float> &db, double fs, double edg
+       continue;
+     }
+     int j = i;
+-    while (j < n && sm[j] > thr) j++;
+-    const double f0 = (i - n / 2) * bin, f1 = (j - 1 - n / 2) * bin;
+-    const double width = f1 - f0 + bin;
+-    if (width >= 3.5e6 && width <= 24e6 && f0 > -edge_hz && f1 < edge_hz) {  // a VTX next to the phone: ~16 MHz
+-      double sw = 0, sf = 0;
+-      float pk = -1e9f;
+-      for (int k = i; k < j; k++) {
+-        const double p = std::pow(10.0, (sm[k] - floor) / 10.0);
+-        sw += p;
+-        sf += p * (k - n / 2) * bin;
+-        pk = std::max(pk, sm[k]);
+-      }
+-      out.push_back(Hump{sf / sw, width, pk, pk - floor});
++    float pk = sm[i];
++    double sw = 0, sf = 0;
++    for (; j < n && sm[j] > thr; j++) {
++      const double p = std::pow(10.0, (sm[j] - floor) / 10.0);
++      sw += p;
++      sf += p * (j - n / 2) * bin;
++      pk = std::max(pk, sm[j]);
+     }
++    // Ark: where a carrier is and how wide goes by its core, 25 dB down from its peak. One close by stands 50 dB and
++    // more over the floor: its skirts there reached past the edge in every step that had it, and the scan never listed
++    // it (R1, R7, R8 and all of F). A centre 5 MHz inside the edge has its core whole; steps 20 MHz apart leave none out.
++    int a = i, b = j;
++    while (sm[a] < pk - 25.f) a++;
++    while (sm[b - 1] < pk - 25.f) b--;
++    const double width = (j - i) * bin, centre = sf / sw;
++    if (width >= 3.5e6 && (b - a) * bin <= 24e6 && std::fabs(centre) <= edge_hz - 5e6)
++      out.push_back(Hump{centre, width, pk, pk - floor});
+     i = j;
+   }
+   return out;
+diff --git a/native/dsp/spectrum.h b/native/dsp/spectrum.h
+index 9caf194..2c0c3f0 100644
+--- a/native/dsp/spectrum.h
++++ b/native/dsp/spectrum.h
+@@ -70,13 +70,13 @@ std::vector<float> smooth_db(const std::vector<float> &db, double bin_hz);
+ // The median of v (the upper one of an even count); 0 for none.
+ float median_of(std::vector<float> v);
+ 
+-// A hump in the spectrum that looks like an FM video carrier (3.5..24 MHz wide at floor + 6 dB).
++// A hump in the spectrum that looks like an FM video carrier: 3.5 MHz or wider at floor + 6 dB, its core 24 at most.
+ struct Hump {
+   double offset_hz;  // centroid, relative to the stream centre
+   double width_hz;
+   float peak_db, snr_db;
+ };
+-// Humps fully inside +-edge_hz of the centre.
++// Humps with their core inside +-edge_hz: the centroid at least 5 MHz from the edge (Ark).
+ std::vector<Hump> find_humps(const std::vector<float> &db, double fs, double edge_hz);
+ 
+ // Live SNR of the carrier being watched (dB): the strongest point of the smoothed spectrum against the noise
 diff --git a/native/dsp/video.cpp b/native/dsp/video.cpp
 index e367366..53dc15c 100644
 --- a/native/dsp/video.cpp
@@ -385,7 +446,7 @@ index 4b7693e..cbb3133 100644
    // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
    // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field
 diff --git a/native/radio/rules.cpp b/native/radio/rules.cpp
-index c972c0a..0919814 100644
+index c972c0a..dea33f1 100644
 --- a/native/radio/rules.cpp
 +++ b/native/radio/rules.cpp
 @@ -10,9 +10,15 @@ int Pilot::bars() const { return snr_bars(snr_db); }
@@ -406,6 +467,15 @@ index c972c0a..0919814 100644
    }
    std::stable_sort(list.begin(), list.end(), [](const Pilot &a, const Pilot &b) {
      if (a.bars() != b.bars()) return a.bars() > b.bars();
+@@ -43,7 +49,7 @@ constexpr double kScanStep = 20e6;
+ 
+ std::vector<double> scan_centres(bool low_band) {
+   std::vector<double> c;
+-  for (double hz = 5652e6; hz <= 5940e6; hz += kScanStep) c.push_back(hz);
++  for (double hz = 5652e6; hz <= 5952e6; hz += kScanStep) c.push_back(hz);  // Ark: to 5952, for E8 (5945)
+   if (low_band)
+     for (double hz = 5370e6; hz <= 5630e6; hz += kScanStep) c.push_back(hz);
+   return c;
 diff --git a/native/radio/rules.h b/native/radio/rules.h
 index 65cccb1..bc08ac5 100644
 --- a/native/radio/rules.h

@@ -240,10 +240,14 @@ void Receiver::worker() {
     }
     // Derau ADC tetap, ditambah derau penerima yang ikut gain
     const float sigma = std::sqrt(2.4f * 2.4f / 2 + 6 * 6 * gain * gain / 2);
+    // Pembatas di depan ADC dongle: lurus sampai 750 hitungan, lalu melengkung dan mentok di 920 (kepyur analog_gain.h).
     // Dua gelung sederhana supaya bisa divektorkan: simulatornya tidak boleh lebih berat dari dekodernya.
     const float *hiss = &noise[at];
-    for (size_t i = 0; i < 2 * n; i++)
-      level[i] = static_cast<int32_t>(std::min(std::max(iq[i] + sigma * hiss[i], -2047.f), 2047.f) + 2048.5f) - 2048;
+    for (size_t i = 0; i < 2 * n; i++) {
+      const float v = iq[i] + sigma * hiss[i], over = std::max(std::fabs(v) - 750.f, 0.f);
+      const float held = std::min(std::fabs(v), 750.f) + 170.f * over / (170.f + over);
+      level[i] = static_cast<int32_t>(std::copysign(held, v) + 2048.5f) - 2048;
+    }
     for (size_t i = 0; i < n; i++)
       words[i] = static_cast<uint64_t>(level[2 * i] & 0xFFF) | static_cast<uint64_t>(level[2 * i + 1] & 0xFFF) << 12;
     at = (at + 7919) % (noise.size() - 2 * n);

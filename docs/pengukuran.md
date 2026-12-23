@@ -136,7 +136,7 @@ Gambar tetap ditampilkan sampai sinyalnya tidak bisa dikenali lagi. Begitu peman
 
 ## Uji otomatis
 
-- 18 uji penerima: NTSC, PAL, HDZero 720p60, 540p90 dan 1080p30, pindah kanal, tiga jenis pemindaian, sinyal hilang dan lemah, USB macet, cabut, dan pindah ke USB 3.
+- 20 uji penerima: NTSC, PAL, HDZero 720p60, 540p90 dan 1080p30, pindah kanal, tiga jenis pemindaian, pemancar yang sangat dekat, sinyal hilang dan lemah, USB macet, cabut, dan pindah ke USB 3.
 - 31 uji aplikasi: pemetaan dongle, dua slot yang memperebutkan satu dongle, port yang ditukar, dongle dengan MAC kembar, perubahan yang gagal, pemindaian yang dibatalkan, dongle yang dipinjam lalu dikembalikan, dan pemulihan profil.
 
 Semuanya lulus lima putaran berturut-turut di Mac mini M2 Pro. Penerimanya juga dibangun di Linux, dan 10 ujinya lulus di sana.

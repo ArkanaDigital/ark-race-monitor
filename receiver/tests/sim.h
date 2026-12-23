@@ -2,7 +2,7 @@
 // Panggung simulasi untuk ark-rx-sim: dongle dan pemancar maya dari berkas teks yang ditunjuk ARK_SIM. Berkas dibaca
 // ulang setiap kali berubah, jadi pengujian bisa mencabut dongle atau mematikan pemancar di tengah jalan.
 //   dongle BUS PORT MBPS MAC [macet|lambat|pindah:BUS:PORT]
-//   vtx MHZ NTSC|PAL|HDZ720|HDZ540|HDZ1080 NOMOR [REDAMAN_DB]
+//   vtx MHZ NTSC|PAL|HDZ720|HDZ540|HDZ1080 NOMOR [REDAMAN_DB]     (negatif: lebih dekat)
 #pragma once
 #include <algorithm>
 #include <array>

@@ -293,6 +293,17 @@ def test_pindai_analog():
         return f"3 putaran {took:.1f} s, kembali menonton {back:.2f} s, kunci {[round(p['lock'], 2) for p in found.values()]}"
 
 
+def test_pindai_dekat():
+    """Pemancar di dekat dongle ditemukan di setiap kanal, juga yang jatuh di antara dua langkah pindai."""
+    want = (5658, 5800, 5880, 5945)
+    with Rx(Scene(D1, *(f"vtx {mhz} NTSC {i} -16" for i, mhz in enumerate(want, 1))), 1, "2.2") as rx:
+        rx.send("pindai analog 1")
+        rx.until(lambda r: r.status.get("radio", {}).get("passes", 0) >= 2, 15, "dua putaran")
+        found = sorted(p["mhz"] for p in rx.status["radio"]["pilots"] if p["std"])
+        assert len(found) == len(want) and all(abs(f - w) <= 4 for f, w in zip(found, want)), f"ketemu {found}, seharusnya {want}"
+        return f"{found}"
+
+
 def test_pindai_rendah():
     with Rx(Scene(D1, "vtx 5362 NTSC 1", "vtx 5621 PAL 2"), 1, "2.2") as rx:
         rx.send("pindai rendah 1")
