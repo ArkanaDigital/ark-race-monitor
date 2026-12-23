@@ -1,0 +1,12 @@
+--- a/libusb/os/darwin_usb.c
++++ b/libusb/os/darwin_usb.c
+@@ -759,6 +759,9 @@
+   pthread_setname_np ("org.libusb.device-hotplug");
+ #endif
+ 
++  extern void ark_realtime_thread (void);
++  ark_realtime_thread ();  /* Ark: every completed transfer of the sample stream passes through this thread */
++
+ #if MAC_OS_X_VERSION_MIN_REQUIRED >= 1060 && MAC_OS_X_VERSION_MIN_REQUIRED < 101200
+   /* Tell the Objective-C garbage collector about this thread.
+      This is required because, unlike NSThreads, pthreads are

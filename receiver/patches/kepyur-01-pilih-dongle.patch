@@ -1,0 +1,425 @@
+diff --git a/native/dsp/video.cpp b/native/dsp/video.cpp
+index e367366..53dc15c 100644
+--- a/native/dsp/video.cpp
++++ b/native/dsp/video.cpp
+@@ -605,7 +605,7 @@ private:
+   void emit_frame(int y0, int y1, const LineTimes &t) {
+     const int H = std_->window.frame_lines();
+     if (y1 >= H) frames_out++;
+-    if (sink) sink(Frame{frame.data(), o.width, H, std_, y0, y1, t});
++    if (sink) sink(Frame{frame.data(), o.width, H, std_, y0, y1, t, o.fields ? cur_field : -1, hold.coasting()});
+   }
+ 
+   // The line in hand is closed, and the next begins at next_start. moved: its sync was at other levels than the
+diff --git a/native/dsp/video.h b/native/dsp/video.h
+index b766a37..8e88d8b 100644
+--- a/native/dsp/video.h
++++ b/native/dsp/video.h
+@@ -39,6 +39,8 @@ struct Frame {
+   const VideoStd *std;  // the analog standard
+   int y0 = 0, y1 = height;  // the lines that are new with this frame (unless said: all of them) ...
+   LineTimes times{};    // ... and when they were taken
++  int field = -1;       // Ark: whose lines they are: 0 the lower field's, 1 the upper one's, -1 a woven frame
++  bool dropout = false;  // Ark: nothing of the signal is left (LineHold::coasting), the lines are noise
+   bool finished() const { return y1 >= height; }
+ };
+ using FrameSink = std::function<void(const Frame &)>;
+diff --git a/native/radio/radio.cpp b/native/radio/radio.cpp
+index e588b27..e58fdfa 100644
+--- a/native/radio/radio.cpp
++++ b/native/radio/radio.cpp
+@@ -17,6 +17,10 @@
+ 
+ #include <sys/resource.h>
+ #include <unistd.h>
++#ifdef __APPLE__
++#include <pthread.h>
++extern "C" void ark_realtime_thread(void), ark_urgent_thread(void);
++#endif
+ 
+ namespace kp {
+ 
+@@ -32,9 +36,16 @@ double thread_cpu_s() {
+ }
+ 
+ void boost_thread(const char *what, int nice) {
++#ifdef __APPLE__
++  // (Ark: macOS has no nice per thread. Only the USB stream asks for more than the default -10)
++  pthread_setname_np(what);
++  if (nice < -10) ark_realtime_thread();
++  else ark_urgent_thread();
++#else
+   const int tid = static_cast<int>(gettid());
+   const int rc = setpriority(PRIO_PROCESS, tid, nice);
+   KP_LOGI("radio: %s thread %d nice %d: %s", what, tid, nice, rc == 0 ? "ok" : "refused");
++#endif
+ }
+ 
+ namespace {
+@@ -69,13 +80,20 @@ bool Radio::superspeed() const {
+   return _superspeed;
+ }
+ 
++std::string Radio::mac() const {
++  std::lock_guard<std::mutex> l(_m);
++  return _mac;
++}
++
+ void Radio::open(int fd) {
++  if (fd < 0 && (_bus < 0 || _port.empty())) throw std::runtime_error("no adapter chosen");
+   close();
++  _dead = false;
+   auto log = std::make_shared<Logger>();
+   auto rx = std::make_unique<wsdr::Receiver>(log);
+   wsdr::RxSettings s;
+   s.freq = 5769e6;
+-  s.rate_sel = 1;  // 40 MS/s
++  s.rate_sel = 2;  // 20 MS/s until a mode asks for more (Ark: other adapters share the controller)
+   s.wide = true;
+   s.agc = true;  // (the first tune sets the gain its mode wants)
+ #ifndef __EMSCRIPTEN__  // (WebUSB reads are queued from JavaScript; not tried there)
+@@ -84,7 +102,7 @@ void Radio::open(int fd) {
+   s.depth = 768;
+ #endif
+   KP_LOGI("radio: opening adapter (%s)", fd >= 0 ? "Android fd" : "bus scan");
+-  rx->open(wsdr::kPid8812bu, s, -1, {}, fd);
++  rx->open(wsdr::kPid8812bu, s, _bus, _port, fd);
+   const auto caps = rx->caps();
+   KP_LOGI("radio: %s, USB %s, fastest continuous rate %.1f MS/s", caps.chip.c_str(), caps.superspeed ? "3" : "2",
+           wsdr::Receiver::rate_of(caps.min_rate_sel) / 1e6);
+@@ -96,6 +114,7 @@ void Radio::open(int fd) {
+   {
+     std::lock_guard<std::mutex> l(_m);
+     _superspeed = caps.superspeed;
++    _mac = caps.mac;
+     _gain_max = caps.gain_max;
+     _gain_now = -1;
+     _paths = caps.paths;
+@@ -131,7 +150,7 @@ void Radio::start_stream() {
+     uint32_t fill = 0;
+     if (m.gap) {
+       std::lock_guard<std::mutex> l(_m);
+-      fill = gap_fill(_mode == Mode::Watch, wsdr::Stream8822b::kBankSamples / m.fs);
++      fill = _mode == Mode::Raw ? 0 : gap_fill(_mode == Mode::Watch, wsdr::Stream8822b::kBankSamples / m.fs);
+     }
+     if (m.gap <= fill)
+       for (uint32_t g = m.gap; g && n <= zeros.size(); g--)
+@@ -141,7 +160,7 @@ void Radio::start_stream() {
+     // the tuning before fails the watches' check of centre + shift as it did, unless both asked the chip for the same
+     // frequency, and then it is tuned as the new ones are.)
+     on_bank(m.stale && n <= zeros.size() ? zeros.data() : b, n, m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz + _beside,
+-            m.stale ? -1 : m.gain_db);
++            m.stale ? -1 : m.gain_db, m.stale);
+   });
+ }
+ 
+@@ -153,7 +172,11 @@ bool Radio::reopen() {
+   if (_stop) return false;
+   const auto t0 = now_ms();
+   try {
+-    _rx->open(wsdr::kPid8812bu, _rx->settings(), -1, {}, _fd);
++    _rx->open(wsdr::kPid8812bu, _rx->settings(), _bus, _port, _fd);
++    {
++      std::lock_guard<std::mutex> m(_m);
++      _mac = _rx->caps().mac;  // another adapter may be on this port by now
++    }
+     start_stream();
+   } catch (const std::exception &e) {
+     KP_LOGE("radio: reopen failed: %s", e.what());
+@@ -179,6 +202,7 @@ void Radio::close() {
+     _dq.clear();
+   }
+   _fe.reset();
++  _raw_now = nullptr;
+   for (FILE **f : {&_rec, &_rec_b})
+     if (*f) std::fclose(*f), *f = nullptr;
+   if (_rx) {
+@@ -195,7 +219,7 @@ void Radio::close() {
+ 
+ // Receiver stream thread: copy only.
+ void Radio::on_bank(const uint8_t *b, size_t n, uint64_t seq, uint32_t gen, double fs, double centre, double shift,
+-                    double gain_db) {
++                    double gain_db, bool stale) {
+   thread_local bool boosted = false;
+   if (!boosted) {
+     boosted = true;
+@@ -227,7 +251,7 @@ void Radio::on_bank(const uint8_t *b, size_t n, uint64_t seq, uint32_t gen, doub
+       _q.pop_front();
+       _dropped++;
+     }
+-    _q.push_back(Bank{std::move(v), seq, gen, fs, centre, shift, gain_db, t_now});
++    _q.push_back(Bank{std::move(v), seq, gen, fs, centre, shift, gain_db, t_now, stale});
+   }
+   _banks++;
+   _qcv.notify_one();
+@@ -253,8 +277,9 @@ void Radio::tune(double hz, int rate_sel) {
+     }
+     _beside = hz - s.freq;
+     // Auto: a watch's pick; a scan, a sweep and the stream test at what the chip idles at
+-    s.agc = _gain_db < 0;
+-    if (!s.agc) s.gain_db = _gain_db < kGainAuto ? _gain_db : _mode == Mode::Watch ? _again.db() : kGainScan;
++    s.agc = _mode != Mode::Raw && _gain_db < 0;
++    if (_mode == Mode::Raw) s.gain_db = _raw_gain;
++    else if (!s.agc) s.gain_db = _gain_db < kGainAuto ? _gain_db : _mode == Mode::Watch ? _again.db() : kGainScan;
+     _gain_now = s.agc ? -1 : s.gain_db;
+   }
+   _rx->set(s);
+@@ -291,6 +316,25 @@ void Radio::watch(double hz) {
+   _mode_epoch++;
+ }
+ 
++void Radio::raw(double hz, double gain_db, RawSink sink) {
++  std::lock_guard<std::mutex> l(_m);
++  _loop = false, _passes = 0;
++  _raw_hz = hz, _raw_gain = gain_db, _raw_sink = std::move(sink);
++  _mode = Mode::Raw;
++  _mode_epoch++;
++}
++
++void Radio::raw_gain(double db) {
++  wsdr::RxSettings s = _rx->settings();
++  s.gain_db = db;
++  {
++    std::lock_guard<std::mutex> l(_m);
++    if (_mode != Mode::Raw) return;
++    _raw_gain = _gain_now = db;
++  }
++  _rx->set(s);
++}
++
+ void Radio::stream_test(int rate_sel, double seconds) {
+   std::lock_guard<std::mutex> l(_m);
+   _mode = Mode::Test;
+@@ -403,6 +447,7 @@ void Radio::dsp_loop() {
+       }
+       if (!reopen()) {
+         KP_LOGE("radio: receiver stopped: %s", rs.last_fault.c_str());
++        if (!_stop) _dead = true;
+         break;
+       }
+       faults = 0, fault_banks = ~0ull, reopen_banks = _banks;
+@@ -427,7 +472,17 @@ void Radio::dsp_loop() {
+       _ants = 1;
+       _ant_active = -1;
+       _gen_seen = ~0u;
+-      if (mode == Mode::Watch) {
++      _raw_now = nullptr;
++      if (mode == Mode::Raw) {
++        double hz;
++        {
++          std::lock_guard<std::mutex> l(_m);
++          hz = _raw_now_hz = _raw_hz, _raw_now = _raw_sink;
++          _faults.clear();
++          _dropped_at_watch = drops();
++        }
++        tune(hz, 1);
++      } else if (mode == Mode::Watch) {
+         double hz;
+         {
+           std::lock_guard<std::mutex> l(_m);
+@@ -464,6 +519,11 @@ void Radio::dsp_loop() {
+     case Mode::Watch: watch_analog(b); break;
+     case Mode::Scan: handle_scan(b); break;
+     case Mode::Test: handle_test(b); break;
++    case Mode::Raw:
++      // (a bank from before the retune is not this carrier's)
++      if (_raw_now && b.fs == kFs && std::fabs(b.centre_hz + b.shift_hz - _raw_now_hz) <= 1e3)
++        _raw_now(RawBank{b.data, b.seq, b.gen, b.centre_hz, b.shift_hz, b.gain_db, b.t, b.stale});
++      break;
+     case Mode::Idle: break;
+     }
+     {
+@@ -645,7 +705,7 @@ std::string Radio::status_json() {
+   if (_rx) rs = _rx->status();
+   const int64_t t = now_ms();
+   std::lock_guard<std::mutex> l(_m);
+-  static const char *modes[] = {"idle", "scan", "watch", "test"};
++  static const char *modes[] = {"idle", "scan", "watch", "test", "raw"};
+   const char *usb = _fallback ? "fallback" : _faults.unstable(t) ? "unstable" : "ok";
+   o << "{\"open\":" << (_open ? "true" : "false") << ",\"usb3\":" << (_superspeed ? "true" : "false")
+     << ",\"chip\":" << jstr(_chip) << ",\"rx_state\":" << jstr(wsdr::rx_state_name(rs.state))
+@@ -653,6 +713,7 @@ std::string Radio::status_json() {
+     << ",\"mode\":\"" << modes[static_cast<int>(_mode)] << "\",\"freq_hz\":" << _req_hz
+     << ",\"watch_hz\":" << _watch_hz << ",\"fs\":" << rs.fs
+     << ",\"banks\":" << _banks.load() << ",\"dropped\":" << _dropped.load()
++    << ",\"usb_dropped\":" << rs.drops + rs.stale  // (Ark: collected from the chip too late, before either queue)
+     << ",\"decode_dropped\":" << _ddropped.load() << ",\"restarts\":" << rs.restarts
+     << ",\"reopens\":" << _reopens.load() << ",\"usb_unstable\":" << (_faults.unstable(t) ? "true" : "false")
+     << ",\"dsp_load\":" << _load << ",\"antennas\":" << _ants.load() << ",\"gain_db\":" << _gain_now
+@@ -679,7 +740,7 @@ std::string Radio::status_json() {
+     const auto &p = _pilots[i];
+     o << (i ? "," : "") << "{\"mhz\":" << p.hz / 1e6
+       << ",\"name\":" << jstr(p.name) << ",\"std\":" << jstr(p.std_name) << ",\"bars\":" << p.bars();
+-    o << ",\"snr\":" << p.snr_db;
++    o << ",\"snr\":" << p.snr_db << ",\"lock\":" << p.lock << ",\"seen\":" << p.seen;
+     o << ",\"age_s\":" << (t - p.seen_ms) / 1000 << "}";
+   }
+   o << "]}";
+diff --git a/native/radio/radio.h b/native/radio/radio.h
+index 4b7693e..c6234e9 100644
+--- a/native/radio/radio.h
++++ b/native/radio/radio.h
+@@ -13,6 +13,7 @@
+ #include <condition_variable>
+ #include <cstdint>
+ #include <deque>
++#include <functional>
+ #include <memory>
+ #include <mutex>
+ #include <ostream>
+@@ -50,6 +51,13 @@ public:
+   // fd >= 0: the adapter behind this usbfs fd (Android); fd < 0: the first 8812BU on the bus (desktop).
+   // Blocking (~5 s chip bring-up). Throws std::exception with a user-presentable message.
+   void open(int fd);
++  // Ark: the adapter open() takes, by USB bus and port path ("2.2"), also when it is brought up again in place. With
++  // several identical adapters "the first one" is not a choice, so open() refuses when neither this nor an fd is given.
++  void choose(int bus, std::string port) { _bus = bus, _port = std::move(port); }
++  // Ark: the receiver stopped for good (unplugged, or it would not come up again): nothing comes until open().
++  bool dead() const { return _dead; }
++  // Ark: the adapter's own identity (efuse MAC), "" if unread. After open().
++  std::string mac() const;
+   void close();
+   bool is_open() const;
+   bool superspeed() const;
+@@ -68,6 +76,19 @@ public:
+   void watch(double hz);
+   void stream_test(int rate_sel, double seconds);
+   void idle();
++  // Ark: 40 MS/s at hz with every bank handed on as it came, on the DSP thread, for a decoder of another system
++  // (HDZero). The gain is fixed: raw_gain() changes it while the stream runs. Ends with the next mode.
++  struct RawBank {
++    const std::vector<uint8_t> &data;
++    uint64_t seq;
++    uint32_t gen;
++    double centre_hz, shift_hz, gain_db;
++    Clock::time_point t;  // when it arrived
++    bool stale;           // partly an older bank's samples (wifi-sdr BankMeta::stale)
++  };
++  using RawSink = std::function<void(const RawBank &)>;
++  void raw(double hz, double gain_db, RawSink sink);
++  void raw_gain(double db);
+   // End a scan now: watch what it has found so far (as when it finishes), else idle. A looping scan: idle, the list
+   // and the band picture kept. No-op outside a scan.
+   void stop_scan();
+@@ -134,7 +155,7 @@ public:
+   std::vector<Pilot> pilots();
+ 
+ private:
+-  enum class Mode { Idle, Scan, Watch, Test };
++  enum class Mode { Idle, Scan, Watch, Test, Raw };
+   struct Bank {
+     std::vector<uint8_t> data;
+     uint64_t seq;
+@@ -142,6 +163,7 @@ private:
+     double fs, centre_hz, shift_hz;
+     double gain_db;       // the gain the chip took it at (wifi-sdr's stamp, BankMeta::gain_db; < 0: not known)
+     Clock::time_point t;  // when it arrived
++    bool stale;
+   };
+   struct ScanStep {
+     double hz;  // what to tune to: the centre of a 40 MHz span
+@@ -150,7 +172,7 @@ private:
+   // ---- shared (radio.cpp) ----
+   void dsp_loop();
+   void on_bank(const uint8_t *b, size_t n, uint64_t seq, uint32_t gen, double fs, double centre, double shift,
+-               double gain_db);
++               double gain_db, bool stale = false);
+   void tune(double hz, int rate_sel);
+   void handle_scan(Bank &b);
+   void plan_pass();  // _plan: one pass's steps, from step 0
+@@ -180,6 +202,12 @@ private:
+   FrameSink _frames;
+   std::unique_ptr<wsdr::Receiver> _rx;
+   int _fd = -1;                        // what open() was given, for reopen()
++  int _bus = -1;                       // choose()
++  std::string _port;
++  std::atomic<bool> _dead{false};
++  RawSink _raw_sink, _raw_now;         // raw(): asked for (under _m), and the DSP thread's own
++  double _raw_hz = 0, _raw_gain = 0;   // under _m
++  double _raw_now_hz = 0;              // the DSP thread's
+   std::mutex _rxm;                     // reopen() against close(): the receiver is not theirs at once
+   std::atomic<uint64_t> _reopens{0};
+   mutable std::mutex _m;  // mode, pilots, status fields below
+@@ -211,7 +239,7 @@ private:
+   double _at_hz = 0;                      // the hardware centre of the scan step being taken
+   BandMap _band{5300e6, 6000e6, 0.5e6};   // every scan step's spectrum
+   bool _superspeed = false, _open = false;
+-  std::string _chip;
++  std::string _chip, _mac;
+ 
+   // bank queue
+   std::mutex _qm;
+@@ -290,6 +318,7 @@ private:
+     std::vector<float> d;
+     float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread, its time there
+     Clock::time_point t_done;      // when the DSP thread queued it
++    double t_end;                  // Ark: when its bank arrived (steady clock, s), for the frames' LineTimes
+   };
+   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
+   // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field
+diff --git a/native/radio/rules.cpp b/native/radio/rules.cpp
+index c972c0a..0919814 100644
+--- a/native/radio/rules.cpp
++++ b/native/radio/rules.cpp
+@@ -10,9 +10,15 @@ int Pilot::bars() const { return snr_bars(snr_db); }
+ void merge_pilots(std::vector<Pilot> &list, const std::vector<Pilot> &found) {
+   for (const auto &f : found) {
+     auto it = std::find_if(list.begin(), list.end(), [&](const Pilot &p) { return std::fabs(p.hz - f.hz) < 4e6; });
+-    if (it == list.end()) list.push_back(f);
+-    else if (f.snr_db < it->snr_db - 3) it->seen_ms = f.seen_ms;
++    if (it == list.end()) {
++      list.push_back(f);
++      continue;
++    }
++    // (Ark: neighbouring steps of one pass overlap, a second apart at most: that is one sighting, not two)
++    const int seen = it->seen + (f.seen_ms - it->seen_ms > 1500 ? 1 : 0);
++    if (f.snr_db < it->snr_db - 3) it->seen_ms = f.seen_ms;
+     else *it = f;
++    it->seen = seen;
+   }
+   std::stable_sort(list.begin(), list.end(), [](const Pilot &a, const Pilot &b) {
+     if (a.bars() != b.bars()) return a.bars() > b.bars();
+diff --git a/native/radio/rules.h b/native/radio/rules.h
+index 65cccb1..bc08ac5 100644
+--- a/native/radio/rules.h
++++ b/native/radio/rules.h
+@@ -22,6 +22,8 @@ struct Pilot {
+   std::string std_name;  // NTSC / PAL
+   float snr_db = 0;      // the hump over the noise floor
+   int64_t seen_ms = 0;   // steady-clock ms of the last scan that saw it
++  float lock = 0;        // Ark: the share of its lines in sync at that check (VideoCheck::lock)
++  int seen = 1;          // Ark: in how many passes it was seen
+   int bars() const;      // 1..4
+ };
+ 
+diff --git a/native/radio/watch_analog.cpp b/native/radio/watch_analog.cpp
+index a362bd9..7db47da 100644
+--- a/native/radio/watch_analog.cpp
++++ b/native/radio/watch_analog.cpp
+@@ -250,7 +250,8 @@ void Radio::watch_analog(Bank &b) {
+     }
+     const auto t_done = Clock::now();
+     _dq.push_back(DBlock{_fe, std::move(d), std::chrono::duration<float, std::milli>(t_in - b.t).count(),
+-                         std::chrono::duration<float, std::milli>(t_done - t_in).count(), t_done});
++                         std::chrono::duration<float, std::milli>(t_done - t_in).count(), t_done,
++                         std::chrono::duration<double>(b.t.time_since_epoch()).count()});
+   }
+   _dqcv.notify_one();
+ }
+@@ -284,7 +285,7 @@ void Radio::decode_analog_loop() {
+     _lat_blk[2] = std::chrono::duration<float, std::milli>(ta - blk.t_done).count();
+     _lat_t = ta;
+     cur->set_picture({.strips = _strips.load() && !_stabilize.load()});
+-    cur->decode(blk.d);
++    cur->decode(blk.d, blk.t_end);
+     busy += std::chrono::duration<double>(Clock::now() - ta).count();
+     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // the sync's noise, 10 times a second (0: not known)
+       graded_ms = now;
+@@ -408,6 +409,7 @@ void Radio::scan_analog_done() {
+     pl.name = ch ? ch->name : "";
+     pl.std_name = vc.std_name;
+     pl.snr_db = h.snr_db;
++    pl.lock = vc.lock;
+     pl.seen_ms = now_ms();
+     found.push_back(pl);
+   }

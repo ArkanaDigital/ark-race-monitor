@@ -1,0 +1,19 @@
+diff --git a/native/tools/hdz_tx.h b/native/tools/hdz_tx.h
+index b4d26dd..011b82a 100644
+--- a/native/tools/hdz_tx.h
++++ b/native/tools/hdz_tx.h
+@@ -453,6 +453,14 @@ public:
+     }
+   }
+ 
++  // Ark: the next symbol of the clean signal at the transmitter centre, 27 (17) MS/s, onto the end of out, for a
++  // caller with an interpolator of its own. Not together with next().
++  void symbol(std::vector<cf> &out) {
++    _in.clear();
++    add_symbol();
++    out.insert(out.end(), _in.begin(), _in.end());
++  }
++
+   int frames_begun() const { return _frame + (_fsym > 0 ? 1 : 0); }
+   // The cells of frame f as sent (encode of the picture), for the tests to compare the decoder's frames with.
+   std::vector<uint8_t> cells_of(int f) const {
