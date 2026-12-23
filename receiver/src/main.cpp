@@ -109,10 +109,22 @@ std::optional<Adapter> find(int bus, const std::string &port) {
   return std::nullopt;
 }
 
+// Di direktori milik pengguna ini, supaya pengguna lain di komputer yang sama tidak bisa menahan gilirannya.
+std::string turn_file() {
+  std::string dir = "/tmp/";
+#ifdef __APPLE__
+  char own[1024];
+  if (::confstr(_CS_DARWIN_USER_TEMP_DIR, own, sizeof own) > 0) dir = own;
+#else
+  if (const char *own = std::getenv("XDG_RUNTIME_DIR")) dir = std::string(own) + "/";
+#endif
+  return dir + "ark-rx-usb3.lock";
+}
+
 // Dongle yang baru dicolok sering muncul di USB 2. Setelah diminta pindah, ia lepas lalu muncul lagi di jalur USB 3.
 // Hanya satu proses yang memindahkan pada satu waktu, supaya dongle yang baru muncul tidak tertukar dengan yang lain.
 Adapter raise_usb3(Adapter a, bool force) {
-  const int lock = ::open("/tmp/ark-rx-usb3.lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+  const int lock = ::open(turn_file().c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
   // Bila banyak dongle dicolok bersamaan, gilirannya bisa lama. Aplikasi tetap diberi kabar supaya tidak mengira macet.
   while (lock >= 0 && ::flock(lock, LOCK_EX | LOCK_NB) != 0 && !g_stop) {
     say("{\"stage\":\"antre\"}\n");
