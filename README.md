@@ -92,7 +92,7 @@ Four simulated transmitters through the real decoders for ten minutes, on a MacB
 
 The camera, the radio link and the display panel are not part of that time, so this is not a glass-to-glass figure.
 
-**Not verified yet:** live HDZero from the air, and four physical dongles at once. Live analog works: one physical dongle received a whoop on R1 at 59 to 60 pictures per second with no samples lost and a sharp OSD. Every number, the method and the full list of open points are in [docs/pengukuran.md](docs/pengukuran.md) (Indonesian).
+**Not verified yet:** live HDZero from the air, and four physical dongles at once. Live analog works: one physical dongle received a whoop on R1 at 59 to 60 pictures per second with no samples lost and a sharp OSD, and the channel scan found it. Every number, the method and the full list of open points are in [docs/pengukuran.md](docs/pengukuran.md) (Indonesian).
 <!-- /hasil-uji -->
 
 ## How it works

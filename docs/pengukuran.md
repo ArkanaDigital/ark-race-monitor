@@ -157,6 +157,8 @@ Pemancarnya satu whoop dengan kamera analog NTSC dan OSD Betaflight di R1, serua
 | Siap digambar sejak baris terakhir tiba lewat USB, p50 / p95 / p99 | 0,9 / 1,2 / 2,2 ms |
 | Beban dekoder | Sekitar 11 % satu inti CPU |
 | Pemancar dimatikan, lalu dinyalakan lagi 15 detik kemudian | **Sinyal hilang**, lalu gambarnya kembali sendiri |
+| Kanal dipindai dari aplikasi, sinyal 49 sampai 60 dB | R1 ditemukan di tiga dari tiga putaran, tanpa kanal palsu |
+| Pilot itu setelah pindai selesai | Kembali ke R1, 1.199 gambar dalam 20 detik, 0 sampel hilang |
 
 Teks OSD tajam dan garis tegak tetap lurus. Bintik halus di gambarnya berasal dari kamera: di dalam ikon OSD simpangannya 4 dari 255, di bagian kamera 23 sampai 26.
 
