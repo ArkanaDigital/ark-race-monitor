@@ -2,8 +2,19 @@
 name = "ark-race-monitor"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
+description = "Native race monitor for FPV events: four or nine live analog and HDZero feeds on one screen"
+repository = "https://github.com/ArkanaDigital/ark-race-monitor"
+license = "MIT"
 publish = false
 
 [dependencies]
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Versi yang sudah dibawa eframe. Hanya untuk membuka jendela uji tanpa merebut papan ketik.
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", default-features = false }

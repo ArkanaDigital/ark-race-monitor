@@ -1,6 +1,7 @@
 //! Gambar lintasan sintetis untuk meninjau layout tanpa penerima USB.
 use eframe::egui::{
-    self, Color32, ColorImage, Id, Painter, Rect, TextureHandle, TextureOptions, pos2,
+    Color32, ColorImage, Id, Painter, Pos2, Rect, TextureHandle, TextureOptions, epaint::RectShape,
+    pos2,
 };
 
 const SCENES: [&[u8]; 9] = [
@@ -25,7 +26,7 @@ fn load(index: usize) -> ColorImage {
     )
 }
 
-pub fn draw(p: &Painter, rect: Rect, index: usize) {
+pub fn draw(p: &Painter, rect: Rect, index: usize, corner: f32) {
     let id = Id::unique(("lintasan-demo", index));
     let ctx = p.ctx();
     let cached = ctx.data_mut(|d| d.get_temp::<TextureHandle>(id));
@@ -37,13 +38,8 @@ pub fn draw(p: &Painter, rect: Rect, index: usize) {
     let size = tex.size_vec2();
     let scale = (rect.width() / size.x).min(rect.height() / size.y);
     let dest = Rect::from_center_size(rect.center(), size * scale);
-    p.rect_filled(rect, 0, Color32::BLACK);
-    p.image(
-        tex.id(),
-        dest,
-        Rect::from_min_max(egui::Pos2::ZERO, pos2(1., 1.)),
-        Color32::WHITE,
-    );
+    let whole = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
+    p.add(RectShape::filled(dest, corner, Color32::WHITE).with_texture(tex.id(), whole));
 }
 
 #[test]
