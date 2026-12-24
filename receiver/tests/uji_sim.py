@@ -401,6 +401,18 @@ def test_pindai_hdzero():
         return f"20 kanal {took:.1f} s, SNR {snr}"
 
 
+def test_pindai_salinan():
+    """Pemancar yang sangat dekat terdengar samar di kanal lain, bergeser beberapa MHz. Salinan itu punya simbol HDZero tetapi
+    tidak pernah menjadi gambar, jadi tidak boleh ditemukan dan tidak boleh ditunggu lama."""
+    ghosts = 5402, 5439, 5507, 5541, 5587, 5626, 5661, 5692, 5735, 5766, 5809
+    with Rx(Scene(D1, "vtx 5473 HDZ540S 4 -40", *(f"vtx {mhz} HDZ540S 9 10" for mhz in ghosts)), 1, "2.2") as rx:
+        rx.send("pindai hdzero 1")
+        took = rx.until(lambda r: r.status.get("hdz_scan", {}).get("done"), 30, "semua kanal")
+        found = [f["mhz"] for f in rx.status["hdz_scan"]["found"]]
+        assert found == [5473] and took < 11, f"{took:.1f} s, ketemu {found}"
+        return f"20 kanal {took:.1f} s"
+
+
 def test_sinyal_hilang():
     scene = Scene(D1, "vtx 5658 NTSC 5")
     with Rx(scene, 1, "2.2", "--laju", "40") as rx:  # sinyal digital hanya disimulasikan pada 40 MS/s

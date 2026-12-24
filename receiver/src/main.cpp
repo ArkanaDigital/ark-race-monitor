@@ -233,7 +233,7 @@ class Station {
     if (s.pictures >= 3 && !s.mode.empty()) {
       _found.push_back({kHdzero[_scan_step], s});
       next_hdz_step();
-    } else if (now - first > (s.quiet ? 0 : s.locked || !s.unsupported.empty() ? 2.5 : 1.5)) {
+    } else if (now - first > (s.quiet ? 0 : s.locked || !s.unsupported.empty() ? 0.7 : 0.3)) {  // gambar yang sah datang dalam 0,2 s
       if (!s.unsupported.empty()) _found.push_back({kHdzero[_scan_step], s});
       next_hdz_step();
     }
