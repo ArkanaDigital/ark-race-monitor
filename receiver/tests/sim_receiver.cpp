@@ -244,6 +244,8 @@ void Receiver::worker() {
       dc[0] += pull * (sum[0] - 8 * dc[0]), dc[1] += pull * (sum[1] - 8 * dc[1]);
       for (size_t k = 0; k < 16; k += 2) iq[i + k] -= dc[0], iq[i + k + 1] -= dc[1];
     }
+    // Geseran ADC sesudah penyaring itu, seperti yang terukur di Archer T3U Plus
+    for (size_t i = 0; i < 2 * n; i += 2) iq[i] += 3.4f, iq[i + 1] += 0.9f;
     // Derau ADC tetap, ditambah derau penerima yang ikut gain
     const float sigma = std::sqrt(2.4f * 2.4f / 2 + 6 * 6 * gain * gain / 2);
     // Pembatas di depan ADC dongle: lurus sampai 750 hitungan, lalu melengkung dan mentok di 920 (kepyur analog_gain.h).

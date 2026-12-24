@@ -93,7 +93,7 @@ class Rx:
                                   pass_fds=[self.ring.fd], env={**os.environ, "ARK_SIM": scene.path}, text=True, bufsize=1)
         self.status, self.fatal, self.seen, self.times, self.lock = {}, None, [], [], threading.Lock()
         self.log, self.stages = [], []
-        self.marks = True
+        self.marks, self.every = True, 50  # piksel hanya disimpan untuk satu dari sekian gambar
         self.out = threading.Thread(target=self._out, daemon=True)
         self.out.start()
         threading.Thread(target=lambda: self.log.extend(self.p.stderr), daemon=True).start()
@@ -106,7 +106,7 @@ class Rx:
                 if pic:
                     pic.seen = t
                     pic.id = pic.mark() if self.marks else None
-                    keep = pic if len(self.seen) % 50 == 0 else None
+                    keep = pic if len(self.seen) % self.every == 0 else None
                     if not keep:
                         pic.px = b""
                     with self.lock:
@@ -281,6 +281,27 @@ def test_hdz_dekat():
         scene.write(*near(75))
         rx.until(lambda r: r.status["hdz"]["strong"], 4, "terlalu kuat")
     return f"bersih setelah {took:.2f} s, {text}, penguatan {gains[0]:.0f} sampai {gains[-1]:.0f} dB"
+
+
+def test_hdz_bersih():
+    """Di kanal yang bukan kelipatan 5 MHz, penyaring DC dongle jatuh di pembawa gambar. Latar yang rata tetap harus rata."""
+    text = []
+    for kind in "HDZ540S", "HDZ720":
+        with Rx(Scene(D1, f"vtx 5473 {kind} 5"), 1, "2.2") as rx:
+            rx.every = 3
+            rx.send("hdzero 5473 1")
+            rx.until(lambda r: len(r.pics()) > 130, 6, "gambar")
+            bad = blocks = 0
+            for p in (p for p in rx.pics()[30:] if p.px):
+                for top, end in (.13, .18), (.33, .38), (.63, .71):  # hanya latar, tanpa tanda dan OSD
+                    for y in range(int(p.h * top) // 8 * 8 + 4, int(p.h * end), 8):
+                        row = [p.rgb(x, y) for x in range(4, p.w, 8)]
+                        flat = [statistics.median(c) for c in zip(*row)]
+                        bad += sum(max(abs(a - b) for a, b in zip(px, flat)) > 24 for px in row)
+                        blocks += len(row)
+        assert blocks > 20000 and bad / blocks < 2e-3, f"{kind}: {bad} dari {blocks} kotak rusak"
+        text.append(f"{kind} {100 * bad / blocks:.2f}%")
+    return "kotak rusak " + ", ".join(text)
 
 
 def test_hdz1080():

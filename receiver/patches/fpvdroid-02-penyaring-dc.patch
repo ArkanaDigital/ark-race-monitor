@@ -1,0 +1,100 @@
+diff --git a/native/radio/dc_back.h b/native/radio/dc_back.h
+new file mode 100644
+index 0000000..ba86e94
+--- /dev/null
++++ b/native/radio/dc_back.h
+@@ -0,0 +1,53 @@
++// Ark: what the adapter's DC filter took, put back into the samples.
++//
++// The filter is a high pass of one pole at the samples' 0 Hz (dsp/hdz/frontend.h kDcCornerHz). On every channel that is
++// not a multiple of 5 MHz a data carrier sits there. Undone carrier by carrier (dsp/hdz/channel.h AdapterDc), what the
++// filter carries over from one symbol into the next stays, and some blocks came out wrong in every picture, however strong
++// the signal. In the samples it is undone whole: x = y + w L, with L the running integral of y. L leaks at kLeakHz, so that
++// noise does not run away in it, and the adapter's own offset is taken off first.
++//
++// The corner goes with the gain: 14, 29 or 42 kHz on an Archer T3U Plus. One value does for all three (docs/pengukuran.md
++// of ark-race-monitor).
++#pragma once
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++
++namespace kp {
++
++class DcBack {
++ public:
++  static constexpr float kCornerHz = 28e3, kLeakHz = 1e3;
++  static constexpr size_t kStep = 8;  // pairs from one value of L to the next, a straight line in between
++
++  // n pairs at 40 MS/s, in place (the last n % kStep as they came)
++  void process(int16_t *iq, size_t n) {
++    constexpr float turn = float(2 * M_PI / 40e6), rise = turn * (kCornerHz - kLeakHz), keep = 1 - kStep * turn * kLeakHz;
++    const size_t steps = n / kStep;
++    if (!steps) return;
++    float total[2] = {};
++    for (size_t s = 0; s < steps; s++, iq += 2 * kStep) {
++      int32_t sum[2] = {};
++      for (size_t k = 0; k < kStep; k++) sum[0] += iq[2 * k], sum[1] += iq[2 * k + 1];
++      float from[2], slope[2];
++      for (int c = 0; c < 2; c++) {
++        const float next = std::clamp(_back[c] * keep + rise * (float(sum[c]) - kStep * _offset[c]), -32767.f, 32767.f);
++        slope[c] = (next - _back[c]) / kStep, from[c] = _back[c] + slope[c] / 2;
++        _back[c] = next, total[c] += float(sum[c]);
++      }
++      int16_t add[2 * kStep];
++      for (int k = 0; k < int(kStep); k++)
++        add[2 * k] = int16_t(from[0] + slope[0] * float(k)), add[2 * k + 1] = int16_t(from[1] + slope[1] * float(k));
++      for (size_t k = 0; k < 2 * kStep; k++) iq[k] = int16_t(std::clamp(iq[k] + add[k], -32768, 32767));
++    }
++    _banks = std::min(_banks + 1, 32);  // the offset: a running mean of some 7 ms
++    for (int c = 0; c < 2; c++) _offset[c] += (total[c] / float(steps * kStep) - _offset[c]) / float(_banks);
++  }
++
++ private:
++  float _back[2] = {}, _offset[2] = {};
++  int _banks = 0;
++};
++
++}  // namespace kp
+diff --git a/native/radio/hdz_watch.cpp b/native/radio/hdz_watch.cpp
+index 530c8e6..0e91bee 100644
+--- a/native/radio/hdz_watch.cpp
++++ b/native/radio/hdz_watch.cpp
+@@ -244,6 +244,7 @@ HdzLevel::Looked HdzWatch::came(const uint8_t *words, size_t pairs, double t_sam
+   unpack16(words, pairs, _iq, uses_b() ? &_iq_b : nullptr, kBLead);
+   const HdzLevel::Looked level = read_level();
+   int16_t *const iq_b = uses_b() ? _iq_b.data() + kBLead : nullptr;
++  _dc_back.process(_iq.data(), pairs);  // Ark: antenna A only, the one Ark uses (Setup::antennas Off)
+   if (best()) {  // one antenna from here on: the one in use, as the front end reads it now (select.h)
+     _sel.process(_iq.data(), iq_b, pairs, _fe_locked, _fe_reading);
+     _active = _sel.active();
+@@ -378,7 +379,7 @@ void HdzWatch::frontend_loop() {
+       t_prev = ta;
+       if (!fe)
+         fe = std::make_shared<hdz::FrontEnd>(_setup.shift_hz, kAvgCycles, blk.y_b.empty() ? 1 : 2, _setup.band,
+-                                             hdz::kDcCornerHz);  // (the banks came through the adapter's DC filter)
++                                             0);  // Ark: _dc_back has undone the adapter's DC filter
+       std::vector<hdz::EqIn> syms = _epool.take();
+       syms.clear();
+       fe->push_sync(blk.y.data(), blk.y.size(), syms, blk.y_b.empty() ? nullptr : blk.y_b.data(), blk.lost);
+diff --git a/native/radio/hdz_watch.h b/native/radio/hdz_watch.h
+index 16e03b3..03d796f 100644
+--- a/native/radio/hdz_watch.h
++++ b/native/radio/hdz_watch.h
+@@ -34,6 +34,7 @@
+ 
+ #include "band.h"
+ #include "bank_holes.h"
++#include "dc_back.h"
+ #include "diversity.h"
+ #include "hdz.h"
+ #include "hdz_gain.h"
+@@ -176,6 +177,7 @@ private:
+   void stand_in(size_t pairs, double t_sampled, uint32_t &seed);  // the placeholders for `pairs` lost samples
+   HdzLevel::Looked came(const uint8_t *words, size_t pairs, double t_sampled);  // samples that came (bank())
+   void send_bank(size_t pairs, double t_sampled, bool lost);  // _iq (and _iq_b) resampled, on to the front end
++  DcBack _dc_back;       // Ark: undoes the adapter's DC filter in the samples
+   uint64_t _filled = 0;  // banks stood in for so far (the log's count)
+   uint64_t _holed = 0;   // ... and banks whose holes were (bank())
+ 
