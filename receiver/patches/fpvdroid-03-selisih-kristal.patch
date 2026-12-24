@@ -1,0 +1,13 @@
+diff --git a/native/dsp/hdz/frontend.cpp b/native/dsp/hdz/frontend.cpp
+index 751e17c..9165de3 100644
+--- a/native/dsp/hdz/frontend.cpp
++++ b/native/dsp/hdz/frontend.cpp
+@@ -261,7 +261,7 @@ bool FrontEnd::acquire() {
+   cfo_ = cfo_before;  // (a failed search leaves the status as it was)
+   int best_d = 0;
+   double best_score = -1e300, occ = 0, hole = 0;
+-  for (int d = -6; d <= 6; d++) {
++  for (int d = -12; d <= 12; d++) {  // Ark: 32 ppm between the two crystals at 5.9 GHz in the narrow band
+     double o = 0, h = 0;
+     for (int i = 0; i < LAY.n_occupied; i++) o += p[(LAY.occupied[i] + 1 + d) & (N - 1)];
+     for (int i = 0; i < LAY.n_hole; i++) h += p[(LAY.hole[i] + 1 + d) & (N - 1)];

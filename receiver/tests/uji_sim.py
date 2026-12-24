@@ -232,7 +232,8 @@ def test_pal():
 
 
 def hdz(kind, who, size, rate, aspect, mode):
-    with Rx(Scene(D1, f"vtx 5732 {kind} {who}"), 1, "2.2") as rx:
+    # Kristal pemancar dan dongle berselisih 26 ppm. Pasangan yang diukur berselisih 13 ppm.
+    with Rx(Scene(D1, f"vtx 5731.85 {kind} {who}"), 1, "2.2") as rx:
         rx.send("hdzero 5732 3")
         lock = rx.until(lambda r: len([p for p in r.pics() if p.id]) > 5, 12, "kunci HDZero")
         time.sleep(5)
