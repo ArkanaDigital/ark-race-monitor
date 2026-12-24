@@ -132,6 +132,8 @@ Tabel lengkapnya ada di [bench/mutu.csv](../bench/mutu.csv).
 | 46 dB | 7 sampai 9 dB | 2 % | NTSC 28 %, PAL 37 % |
 | 48 dB | 6 sampai 7 dB | 2 % | NTSC 12 %, PAL 15 % |
 
+Sesudah peredupan mendadak 40 dB atau lebih, gambarnya kadang menetap sekitar 4 mikrodetik (8 % lebar layar) terlalu ke kiri, dengan bagian hitam di tepi kanan. Isinya tetap terbaca oleh mata. Di komputer yang sibuk ini terjadi 3 dari 40 kali pada NTSC 42 dB, di komputer yang lengang 0 dari 120 kali. Dengan CPU yang sengaja dibatasi terjadi 2 dari 120 kali, dan sekali gambarnya belum lurus 1,5 detik setelah sinyalnya kuat lagi. Batas ini sudah ada di versi sebelumnya dan belum diperbaiki.
+
 Gambar tetap ditampilkan sampai sinyalnya tidak bisa dikenali lagi. Begitu pemancarnya mati, gambarnya berhenti paling lama 0,04 detik kemudian, juga bila kanal itu langsung diisi sinyal digital lain.
 
 ## HDZero dari dekat
@@ -140,26 +142,38 @@ Pemancar di ruangan yang sama jauh lebih kuat daripada pemancar di lintasan. Pad
 
 | Lebih kuat dari pemancar biasa | Penguatan yang dipilih | SNR | Yang terlihat |
 |---:|---:|---:|---|
-| 0 dB | 12 dB | 37 dB | Gambar bersih |
-| 20 dB | −4 dB | 40 dB | Gambar bersih |
-| 38 dB | −19 dB | 41 dB | Gambar bersih |
-| 50 dB | −29 dB | 42 dB | Gambar bersih |
-| 60 dB | −29 dB | 18 dB | Gambar rusak, slotnya menampilkan **Terlalu dekat** |
+| 0 dB | 12 dB | 38 dB | Gambar bersih |
+| 20 dB | 0 dB | 45 dB | Gambar bersih |
+| 38 dB | −19 dB | 45 dB | Gambar bersih |
+| 50 dB | −29 dB | 46 dB | Gambar bersih |
+| 60 dB | −29 dB | 19 dB | Gambar rusak, slotnya menampilkan **Terlalu dekat** |
 
-Di semua baris gambarnya sudah mengalir 0,2 detik setelah pindah kanal. Pindai HDZero memeriksa penguatan dengan cara yang sama, jadi pemancar yang dekat dan yang jauh sama-sama ditemukan. Ke-20 kanal selesai dalam sekitar 4 detik dengan lima pemancar menyala.
+Di semua baris gambar pertamanya datang 0,2 detik setelah pindah kanal. Pindai HDZero memeriksa penguatan dengan cara yang sama, jadi pemancar yang dekat dan yang jauh sama-sama ditemukan. Ke-20 kanal selesai dalam sekitar 3 detik dengan lima pemancar menyala.
 
-Chip dongle juga punya penyaring yang membuang tegangan DC. Di kanal yang bukan kelipatan 5 MHz penyaring itu jatuh di atas pembawa data, dan beberapa blok di setiap gambar salah walau sinyalnya kuat. Penerima sekarang membalik penyaring itu di sampelnya. Bebannya sekitar 1,7 % satu inti CPU per sumber HDZero, belum termasuk di tabel beban di atas.
+Pemancar yang sangat dekat juga terdengar samar di kanal lain, bergeser beberapa MHz. Pindai dulu menunggu gambar dari salinan itu sampai 2,5 detik per kanal. Sekarang kanal yang tidak mengunci dalam 0,3 detik dilewati. Dengan salinan di 17 kanal, pindainya turun dari 25 menjadi 7 detik. Pemancar lemah yang ditemukan tetap sama di setiap tingkat yang dicoba, dari pelemahan 36 sampai 44 dB.
 
-| Blok yang salah di latar yang rata, L4, 540p60 dan 720p60 | Sebelum | Sekarang |
-|---|---:|---:|
-| Sudut penyaring 14, 28 dan 42 kHz | 0,45 sampai 0,98 % | 0,02 sampai 0,08 % |
+### Kotak yang salah di dekat pusat dongle
+
+Dongle hanya bisa ditala pada kelipatan 5 MHz, dan chipnya punya penyaring yang membuang tegangan DC tepat di pusat itu. Di kanal lain, misalnya L4, penyaring itu jatuh di atas pembawa data, dan beberapa kotak 8 × 8 di setiap gambar salah walau sinyalnya kuat. Di rekaman pemancar yang sesungguhnya semua titik yang salah berada paling jauh 10 pembawa dari pusat dongle.
+
+- **Pita sempit** (540p60, lebar 15 MHz) sekarang ditala 8 atau 9 MHz di samping kanalnya, jadi pusat dongle jatuh di luar sinyal. Pemancar lain di kanal sebelah tetap aman: sinyal yang berjarak 25 MHz atau lebih dari pusat diredam sekitar 48 dB, diukur di dongle fisik.
+- **Pita lebar** (720p60, 540p90 dan 1080p30, lebar 23 MHz) tidak muat di samping pusat. Penyaringnya dibalik di sampelnya. Bebannya sekitar 1,7 % satu inti CPU per sumber HDZero, belum termasuk di tabel beban di atas.
+
+| Kotak yang salah, L4 | Tanpa perbaikan | Penyaring dibalik | Ditala di samping |
+|---|---:|---:|---:|
+| Simulasi, sudut penyaring 14, 28 dan 42 kHz | 0,45 sampai 0,98 % | 0,02 sampai 0,08 % | 0 % |
+| Rekaman whoop 540p60, empat penguatan dari −16 sampai −29 dB | – | 0,04 sampai 0,18 % | – |
+
+### Selisih kristal
+
+Kristal pemancar dan dongle tidak pernah persis sama. Pasangan yang diukur berselisih 13 ppm. Dekodernya dulu berhenti di sekitar 16 ppm untuk pita sempit, dan di luar itu tidak ada gambar sama sekali walau sinyalnya kuat. Sekarang batasnya sekitar 32 ppm. Rekaman whoop yang digeser 100 dan 150 kHz lagi dulu tidak menghasilkan satu gambar pun, sekarang semua 24 gambarnya terbaca dengan SNR yang sama.
 
 ## Uji otomatis
 
-- 23 uji penerima: NTSC, PAL, HDZero 720p60, 540p90, 540p60 dan 1080p30, pindah kanal, tiga jenis pemindaian, pemancar yang sangat dekat, penyaring DC, sinyal hilang dan lemah, USB macet, cabut, dan pindah ke USB 3.
+- 25 uji penerima: NTSC, PAL, HDZero 720p60, 540p90, 540p60 dan 1080p30, pindah kanal, pemancar yang berganti mode, tiga jenis pemindaian, pemancar yang sangat dekat dan salinan samarnya, penyaring DC, sinyal hilang dan lemah, USB macet, cabut, dan pindah ke USB 3.
 - 32 uji aplikasi: pemetaan dongle, dua slot yang memperebutkan satu dongle, port yang ditukar, dongle dengan MAC kembar, perubahan yang gagal, pemindaian yang dibatalkan, dongle yang dipinjam lalu dikembalikan, dan pemulihan profil.
 
-Semuanya lulus lima putaran berturut-turut di Mac mini M2 Pro. Penerimanya juga dibangun di Linux, dan 14 ujinya lulus di sana.
+Semuanya lulus di Mac mini M2 Pro, penerima dan aplikasi dijalankan bersamaan. Sebelumnya lima putaran berturut-turut: uji aplikasi selalu lulus, uji penerima gagal sekali, di sinyal lemah 42 dB. Uji itu sekarang memakai 38 dB, dan batas di 42 dB dicatat di atas. Penerimanya juga dibangun di Linux (Ubuntu 24.04, Ryzen 5 7600X), dan ke-25 ujinya lulus di sana. Uji HDZero dijalankan satu per satu di Linux, karena tiga sekaligus terlalu berat untuk komputer itu.
 
 ## Dongle fisik
 
@@ -167,7 +181,7 @@ Diuji dengan satu TP-Link Archer T3U Plus di USB 3.
 
 ### Gambar langsung dari udara
 
-Pemancarnya satu whoop dengan kamera analog NTSC dan OSD Betaflight di R1, seruangan dengan dongle.
+Analog: satu whoop dengan kamera NTSC dan OSD Betaflight di R1, seruangan dengan dongle.
 
 | Yang diperiksa | Hasil |
 |---|---|
@@ -182,6 +196,21 @@ Pemancarnya satu whoop dengan kamera analog NTSC dan OSD Betaflight di R1, serua
 
 Teks OSD tajam dan garis tegak tetap lurus. Bintik halus di gambarnya berasal dari kamera: di dalam ikon OSD simpangannya 4 dari 255, di bagian kamera 23 sampai 26.
 
+HDZero: satu whoop 540p60 pita sempit di L4, seruangan dengan dongle.
+
+| Yang diperiksa | Hasil |
+|---|---|
+| Gambar dan OSD | Dikenali dan terbaca, dengan beberapa kotak kecil yang salah |
+| Diterima dan ditampilkan aplikasi selama 6 detik | 60 gambar per detik, 4 dari 361 dilewati |
+| Sampel hilang dan sambungan ulang | 0 |
+| Penguatan yang dipilih, SNR | −19 dB, 28 sampai 30 dB |
+| Siap digambar sejak baris terakhir tiba lewat USB, p50 / p95 / p99 | 2,0 / 2,2 / 2,8 ms |
+| Rekaman pada penguatan 0 dB, batas lama | SNR 13 dB, gambarnya tidak bisa dikenali |
+| Rekaman pada penguatan −16 sampai −29 dB | SNR 29 sampai 31 dB, 2 sampai 10 dari 6.030 kotak salah |
+| Pindai HDZero selagi pemancar itu menyala | Lambat: 4 detik baru lima kanal |
+
+Tala di samping kanal dan pindai yang lebih singkat dibuat dari hasil ini. Keduanya belum dicoba lagi dengan pemancar yang sesungguhnya.
+
 ### Tanpa pemancar
 
 | Yang diperiksa | Hasil |
@@ -193,15 +222,16 @@ Teks OSD tajam dan garis tegak tetap lurus. Bintik halus di gambarnya berasal da
 | Beban dekoder analog | Sekitar 13 % satu inti CPU |
 | Sepuluh kanal kosong, sebagian ramai oleh Wi-Fi | Tidak ada kunci atau gambar palsu |
 | Pindai HDZero di 20 kanal kosong, tiga kali | 2,4 sampai 2,6 detik, tidak ada kanal palsu, 0 sampel hilang |
+| Pusat dongle dipindah ke samping kanal dan kembali, sembilan kali di tiga kanal | Jeda 85 sampai 115 ms, 0 sampel hilang |
 
 Dua sifat dongle ini diukur dari Wi-Fi yang ada di sekitarnya dan dari derau penerimanya sendiri. Yang disimpan hanya kuat sinyal dan spektrum rata-ratanya.
 
 - **Penguatan di bawah 0 dB**, diukur di 5765 MHz: −3,6, −5,6, −7,4, −9,3, −16,1, −18,9, −20,8, −22,7, −24,8, −26,8 dan −28,7 dB. Menurut tabel di chipnya, di kanal 5 GHz yang lebih rendah nilainya 3 sampai 7 dB lebih tinggi. Itu tidak mengganggu, karena setelah setiap perubahan tingkat sinyalnya diukur lagi.
-- **Sudut penyaring DC** berubah menurut penguatan. Di 13 penguatan dari −20,8 sampai 36,1 dB nilainya 12 sampai 43 kHz, berkelompok di sekitar 14, 29 dan 42 kHz. Penerima memakai 28 kHz untuk semuanya.
+- **Sudut penyaring DC** berubah menurut penguatan. Di 13 penguatan dari −20,8 sampai 36,1 dB nilainya 12 sampai 43 kHz, berkelompok di sekitar 14, 29 dan 42 kHz. Untuk pita lebar penerima memakai 28 kHz di semua penguatan. Di rekaman whoop nilai terbaiknya 26 sampai 30 kHz, kecuali 41 kHz pada −24,8 dB.
 
 ## Belum diverifikasi
 
-- Gambar HDZero yang bersih langsung dari udara, termasuk OSD-nya. Pada percobaan pertama whoop di L4 terlalu kuat untuk penguatan 0 dB (tingkat 974 sampai 1028, SNR 11,6 sampai 14,3 dB) dan gambarnya rusak. Penguatan yang lebih rendah dibuat karena itu, dan belum dicoba dengan pemancar yang sesungguhnya.
+- HDZero dari udara dengan tala di samping kanal dan pindai yang lebih singkat, dan mode pita lebarnya (720p60, 540p90 dan 1080p30).
 - Empat dongle fisik sekaligus, dan beberapa dongle pada satu pengendali USB.
 - Dongle fisik yang dipindahkan aplikasi ini dari USB 2 ke USB 3.
 - Latensi kamera ke layar. Itu perlu alat ukur optik.

@@ -92,7 +92,7 @@ Empat pemancar simulasi melalui dekoder yang asli selama sepuluh menit, di MacBo
 
 Kamera, sambungan radio dan panel layar tidak termasuk, jadi ini bukan latensi kamera ke layar.
 
-**Belum diverifikasi:** gambar HDZero langsung dari udara, dan empat dongle fisik sekaligus. Analog dari udara sudah terbukti: satu dongle fisik menerima whoop di R1 pada 59 sampai 60 gambar per detik, tanpa sampel hilang dan dengan OSD yang tajam, dan pindai kanal menemukannya. Semua angka, caranya, dan daftar yang masih terbuka ada di [docs/pengukuran.md](docs/pengukuran.md).
+**Langsung dari udara, dengan satu dongle fisik:** whoop analog di R1 pada 59 sampai 60 gambar per detik dan whoop HDZero di L4 pada 60, keduanya tanpa sampel hilang dan dengan OSD yang terbaca. **Belum diverifikasi:** empat dongle fisik sekaligus, mode HDZero pita lebar (720p60, 540p90, 1080p30) dari udara, dan perbaikan HDZero terakhir, yang dibuat dari rekaman whoop itu, pada sinyal langsung. Semua angka, caranya, dan daftar yang masih terbuka ada di [docs/pengukuran.md](docs/pengukuran.md).
 <!-- /hasil-uji -->
 
 ## Cara kerjanya
