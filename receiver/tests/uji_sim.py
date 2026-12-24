@@ -436,20 +436,21 @@ def test_sinyal_hilang():
 
 
 def test_sinyal_lemah():
-    """Gambar yang lemah tetapi masih terbaca tidak dianggap hilang."""
+    """Gambar yang lemah tetapi masih terbaca tidak dianggap hilang, juga saat hampir separuh barisnya tanpa sinkron."""
     said = []
     for kind, rate in (("NTSC", 59.94), ("PAL", 50)):
         scene = Scene(D1, f"vtx 5658 {kind} 5")
         with Rx(scene, 1, "2.2") as rx:
             rx.send("analog 5658 1")
             rx.until(lambda r: len([p for p in r.pics() if p.id]) > 10, 10, "kunci")
-            scene.write(D1, f"vtx 5658 {kind} 5 42")
+            scene.write(D1, f"vtx 5658 {kind} 5 38")  # di 42 dB hasilnya bergantung pada kesibukan komputer penguji
             time.sleep(1.5)
             n = len(rx.pics())
             time.sleep(3)
             got = rx.pics()[n:]
             read = sum(1 for p in got if p.id and p.id[0] == 5) / len(got)
             assert len(got) > 0.9 * 3 * rate and read > 0.7, (kind, len(got), read, rx.status["radio"])
+            assert rx.status["radio"]["video"]["holding"], "sinyalnya belum cukup lemah untuk menguji penahan baris"
             said.append(f"{kind} SNR {rx.status['radio']['snr_db']:.0f} dB, {read:.0%} terbaca")
     return ", ".join(said)
 
