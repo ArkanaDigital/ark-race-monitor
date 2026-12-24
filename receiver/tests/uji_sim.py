@@ -260,7 +260,7 @@ def test_hdz540_sempit():
 
 def test_hdz_dekat():
     """Pemancar yang makin dekat ke dongle: penguatannya turun di bawah 0 dB, lalu diam di tingkat yang bersih. Yang masih
-    terlalu kuat dilaporkan."""
+    terlalu kuat dilaporkan. Yang baru menyala selagi penerimanya menunggu di penguatan puncak juga cepat bersih."""
     near = lambda db: (D1, f"vtx 5473 HDZ540S 5 {-db}")
     scene, gains = Scene(*near(38)), []
 
@@ -280,7 +280,11 @@ def test_hdz_dekat():
         assert gains == sorted(gains, reverse=True) and gains[-1] < -25, gains
         scene.write(*near(75))
         rx.until(lambda r: r.status["hdz"]["strong"], 4, "terlalu kuat")
-    return f"bersih setelah {took:.2f} s, {text}, penguatan {gains[0]:.0f} sampai {gains[-1]:.0f} dB"
+        scene.write(D1)
+        rx.until(lambda r: r.status["hdz"]["gain"] > 30, 4, "penguatan puncak")
+        scene.write(*near(38))
+        late = rx.until(clean, 2, "pemancar yang menyala belakangan")
+    return f"bersih setelah {took:.2f} s, menyala belakangan {late:.2f} s, {text}, penguatan {gains[0]:.0f} sampai {gains[-1]:.0f} dB"
 
 
 def test_hdz_bersih():
