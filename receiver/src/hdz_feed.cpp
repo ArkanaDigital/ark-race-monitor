@@ -5,16 +5,34 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstring>
 
+#include "band.h"
 #include "hdz_gain.h"
 #include "hdz_watch.h"
+#include "receiver.h"
+#include "stream88xx.h"
 
 namespace ark {
 
 namespace {
 uint32_t aspect_code(const char *a) { return !a ? 0 : std::strcmp(a, "16:9") == 0 ? 169 : 43; }
+constexpr int kLooks = 4;            // potongan 3,3 ms tanpa simbol HDZero sebelum kanalnya disebut kosong
+constexpr int kMoves = 8;            // penggantian gain paling banyak sebelum itu: letupan Wi-Fi tidak boleh menahan
+constexpr double kTooStrong = 600;   // rms. Bersih pada 411 dan rusak pada 810 (fpvDROID, dsp/hdz/README.md "Gain")
+
+// Gain yang lebih pas bila tingkatnya di luar rentang. Aturan fpvDROID (hdz_gain.h), tetapi boleh turun sampai gain
+// terendah dongle. down dan up: perubahan terbesar, dB.
+std::optional<double> better_gain(double level, double gain, double down, double up) {
+  using G = kp::HdzGain;
+  if (level >= G::kLow && level <= G::kHigh) return {};
+  const double want = std::clamp(20 * std::log10(G::kTarget / std::max(level, 1e-3)), -down, up);
+  const double next = std::clamp(gain + want, wsdr::Receiver::gain_min(false), G::kTop);
+  if (std::fabs(next - gain) < 0.5) return {};
+  return next;
+}
 }  // namespace
 
 struct HdzFeed::Impl {
@@ -30,12 +48,45 @@ struct HdzFeed::Impl {
   bool on = false;
   std::shared_ptr<kp::HdzWatch> watch;
   ::hdz::Band band = ::hdz::Band::Wide;
-  kp::HdzGain gain{kp::HdzGain::kTop};
+  double gain = 0;  // dB, yang tertulis di bank terakhir
   kp::HdzLevel level;
   double last_level = 0;
   uint64_t seq = 0;
   uint32_t gen = 0;
   bool any = false;
+  std::vector<std::complex<float>> look;  // sampel kanal baru, sampai simbolnya terlihat
+  int looks = 0, moves = 0;
+  bool symbols = false;
+
+  // Kanal baru, per 3,3 ms sampel: gain-nya dipasang dulu, lalu simbol HDZero dicari pada gain itu. Dekodernya jadi mulai
+  // dengan pita dan gain yang benar, pemancar yang jauh tidak dikira kosong, dan pemindaian tidak menunggu di kanal kosong.
+  // Hasilnya gain baru, bila harus berubah.
+  std::optional<double> find_symbols(const Bank &b) {
+    const bool changing = b.gain_db <= -100;
+    if (changing || b.gain_db != gain) look.clear();
+    if (changing) return {};
+    gain = b.gain_db;
+    for (size_t at = 0; at + 8 <= b.words.size(); at += 8) {
+      uint64_t w;
+      std::memcpy(&w, &b.words[at], 8);
+      look.emplace_back(wsdr::la_i(w), wsdr::la_q(w));
+    }
+    if (look.size() < ::hdz::BandProbe::kPairs) return {};
+    double power = 0;
+    for (const auto &x : look) power += std::norm(x);
+    last_level = std::sqrt(power / double(look.size()));
+    // Belum ada gambar yang bisa terganggu, jadi langsung ke gain yang dituju
+    const auto next = moves < kMoves ? better_gain(last_level, gain, 100, 100) : std::nullopt;
+    if (next) {
+      moves++;
+    } else {
+      const auto shown = ::hdz::band_shown(::hdz::BandProbe::kPairs, [&](size_t i) { return look[i]; });
+      if (shown && !watch) band = *shown;
+      symbols = shown.has_value(), looks++;
+    }
+    look.clear();
+    return next;
+  }
 
   // Utas dekode milik HdzWatch.
   void on_frame(const kp::Frame &f) {
@@ -100,9 +151,10 @@ void HdzFeed::begin() {
   std::lock_guard<std::mutex> l(_i->m);
   _i->on = true, _i->any = false;
   _i->band = ::hdz::Band::Wide;
-  _i->gain = kp::HdzGain(kp::HdzGain::kTop);
+  _i->gain = kp::HdzGain::kStart;
   _i->level.restart();
   _i->last_level = 0;
+  _i->look.clear(), _i->looks = _i->moves = 0, _i->symbols = false;
   _i->pictures = 0, _i->aspect = 0;
 }
 
@@ -114,16 +166,20 @@ void HdzFeed::end() {
   _i->drop();
 }
 
-double HdzFeed::bank(const Bank &b) {
+std::optional<double> HdzFeed::bank(const Bank &b) {
   Impl &i = *_i;
   uint64_t missing = 0;
+  std::optional<double> first;
   std::shared_ptr<kp::HdzWatch> w, over;
   {
     std::lock_guard<std::mutex> l(i.m);
-    if (!i.on) return -1;
-    if (b.stale) return -1;  // sebagian isinya milik bank lama. Bank berikutnya menghitungnya sebagai hilang.
+    if (!i.on) return {};
+    if (b.stale) return {};  // sebagian isinya milik bank lama. Bank berikutnya menghitungnya sebagai hilang.
     if (i.any && b.gen == i.gen) missing = b.seq - i.seq - 1;
     i.any = true, i.seq = b.seq, i.gen = b.gen;
+    if (missing) i.look.clear();
+    if (!i.symbols && i.looks < kLooks) first = i.find_symbols(b);
+    if (!i.looks) return first;
     if (!i.watch || i.watch->setup().shift_hz != b.shift_hz || i.watch->setup().band != i.band) {
       over = std::move(i.watch);
       missing = 0;
@@ -139,23 +195,26 @@ double HdzFeed::bank(const Bank &b) {
 
   std::lock_guard<std::mutex> l(i.m);
   i.band = w->band();
-  // Hanya bank yang diambil pada gain yang sedang dipakai yang boleh menggeser gain itu (langkah chip 0,95 dB).
-  if (b.gain_db < 0 || std::fabs(b.gain_db - i.gain.gain()) > 0.96) return -1;
+  // Yang dinilai hanya bank dengan gain yang sama. Gain yang didapat bisa beberapa dB dari yang diminta, jadi hitungannya
+  // mulai dari yang tertulis di bank.
+  const bool changing = b.gain_db <= -100;
+  if (changing || b.gain_db != i.gain) i.level.restart();
+  if (changing || first) return first;
+  i.gain = b.gain_db;
   i.level.add(looked);
   const auto r = i.level.stretch(40e6);
-  if (!r) return -1;
+  if (!r) return {};
   i.last_level = r->rms();
-  const double before = i.gain.gain(), now = i.gain.update(r->rms());
-  if (now == before) return -1;
-  i.level.restart();
-  return now;
+  return better_gain(i.last_level, b.gain_db, kp::HdzGain::kDown, kp::HdzGain::kUp);
 }
 
 HdzFeed::State HdzFeed::state() const {
   State s;
   {
     std::lock_guard<std::mutex> l(_i->m);
-    s.level = _i->last_level, s.gain_db = _i->gain.gain();
+    s.level = _i->last_level, s.gain_db = _i->gain;
+    s.quiet = !_i->symbols && _i->looks >= kLooks;
+    s.strong = s.gain_db <= wsdr::Receiver::gain_min(false) && s.level > kTooStrong;
   }
   s.pictures = _i->pictures;
   const auto w = _i->current();

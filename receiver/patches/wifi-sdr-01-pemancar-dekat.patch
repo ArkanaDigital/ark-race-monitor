@@ -1,0 +1,69 @@
+diff --git a/src/receiver.cpp b/src/receiver.cpp
+index c6653b1..7ae81e6 100644
+--- a/src/receiver.cpp
++++ b/src/receiver.cpp
+@@ -169,10 +169,6 @@ int Receiver::centre_of_primary(int channel, int width, int offset) {
+   return offset == 3 ? channel - 2 : offset == 2 ? channel + 2 : channel + 6;
+ }
+ 
+-int Receiver::igi_for(double db, bool cu) {
+-  return std::clamp(0x50 - static_cast<int>(std::lround(db / gain_step(cu))), 0x1C, 0x50);
+-}
+-
+ const char *rx_gave_up_name(RxGaveUp g) {
+   switch (g) {
+   case RxGaveUp::None: return "none";
+@@ -606,7 +602,7 @@ void Receiver::worker() {
+       seq += gap;
+       meta.seq = seq++;
+       meta.gap = gap;
+-      meta.gain_db = bi.igi < 0 ? -1 : gain_of(bi.igi, _caps.cu);
++      meta.gain_db = bi.igi < 0 ? -100 : gain_of(bi.igi, _caps.cu);
+       meta.stale = bi.stale;
+       {
+         std::lock_guard<std::mutex> l(_m);
+diff --git a/src/receiver.h b/src/receiver.h
+index f8deb7f..731d18a 100644
+--- a/src/receiver.h
++++ b/src/receiver.h
+@@ -110,7 +110,7 @@ struct BankMeta {
+                          // descriptors and last-sample sentinel), which are not IQ. Blank or drop the bank, as for
+                          // a glitch. A run's first two banks are not checked (the ring has no previous contents
+                          // the stream knows), so they come with false.
+-  double gain_db = -1;   // fixed gain this bank was captured at, as the chip has it (gain_step steps); < 0:
++  double gain_db = -100; // fixed gain this bank was captured at, as the chip has it (gain_step steps); -100:
+                          // chip AGC, or a gain change was under way (the 8812BU applies a gain change while
+                          // it streams: see Receiver::set)
+   // When the bank's first sample was captured (system clock, s since the Unix epoch: comparable between
+@@ -278,7 +278,7 @@ public:
+   // The settings as the hardware takes them (open() and set() apply this; check reach on the result).
+   RxSettings normalized(RxSettings s) const {
+     s.rate_sel = std::clamp(s.rate_sel, lowest_rate_sel(s), 5);
+-    s.gain_db = std::clamp(s.gain_db, 0.0, _caps.gain_max);
++    s.gain_db = std::clamp(s.gain_db, gain_min(_caps.cu), _caps.gain_max);
+     return s;
+   }
+   // The hardware centre (Hz) for these settings; freq - centre_for is BankMeta::shift_hz.
+@@ -309,9 +309,20 @@ public:
+   static Primary primary_for(int centre, int width);
+   static int centre_of_primary(int channel, int width, int offset); // primary_for's inverse
+   static double centre_of(int centre); // Hz
+-  static int igi_for(double db, bool cu);
++  // Ark: past 0x50 the 8822B's gain table (halhwimg8822b_bb.c) goes on down, one step every other index, for a transmitter
++  // right beside the adapter. The steps are not even, so these are measured: Archer T3U Plus, 5765 MHz. Its tables for the
++  // lower 5 GHz channels switch the LNA an index or two later and are some 3 to 7 dB above this there.
++  static constexpr double kBelow[] = {0, -3.6, -5.6, -7.4, -9.3, -16.1, -18.9, -20.8, -22.7, -24.8, -26.8, -28.7};
++  static int igi_for(double db, bool cu) {
++    if (db >= 0 || cu) return std::clamp(0x50 - static_cast<int>(std::lround(db / gain_step(cu))), 0x1C, 0x50);
++    const auto nearer = [db](double a, double b) { return std::fabs(a - db) < std::fabs(b - db); };
++    return 0x50 + 2 * static_cast<int>(std::min_element(std::begin(kBelow), std::end(kBelow), nearer) - std::begin(kBelow));
++  }
+   static double gain_step(bool cu) { return cu ? 1.0 : 0.95; }
+-  static double gain_of(int igi, bool cu) { return (0x50 - igi) * gain_step(cu); } // the gain an IGI gives
++  static double gain_of(int igi, bool cu) { // the gain an IGI gives
++    return igi > 0x50 && !cu ? kBelow[std::min<size_t>((igi - 0x50) / 2, std::size(kBelow) - 1)] : (0x50 - igi) * gain_step(cu);
++  }
++  static double gain_min(bool cu) { return cu ? 0 : *std::rbegin(kBelow); }
+   static double gain_max(bool cu) { return gain_of(0x1C, cu); }
+ 
+ private:

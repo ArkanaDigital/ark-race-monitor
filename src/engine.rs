@@ -122,6 +122,8 @@ pub struct Signal {
     pub restarts: u64,
     pub load: Option<i32>,
     pub unsupported: Option<String>,
+    /// HDZero terlalu kuat untuk dongle walau penguatannya sudah terendah. Gambarnya rusak.
+    pub strong: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -270,6 +272,9 @@ impl Link {
             },
         }
     }
+    pub fn too_strong(&self) -> bool {
+        matches!(self, Link::Live(l) if l.signal.strong)
+    }
 }
 
 // ---------------------------------------------------------------- yang dikirim pembantu
@@ -352,6 +357,7 @@ struct Hdz {
     snr: f64,
     load: f64,
     gain: f64,
+    strong: bool,
     /// Yang tertinggal di antrean dekoder HDZero.
     lost: u64,
 }
@@ -624,6 +630,7 @@ impl Station {
                 gain_db: number(now, h.gain),
                 load: number(now, h.load * 100.),
                 unsupported: Some(h.unsupported.clone()).filter(|u| now && !u.is_empty()),
+                strong: now && h.strong,
                 ..flowing
             },
             _ => Signal {

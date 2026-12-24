@@ -30,6 +30,7 @@ pub fn word(link: &Link, state: State) -> (&str, Color32) {
         },
         State::Searching => (t("Searching", "Mencari sinyal"), AMBER),
         State::Locked if *link == Link::Demo => (t("Demo picture", "Gambar demo"), AMBER),
+        State::Locked if link.too_strong() => (t("Too close", "Terlalu dekat"), AMBER),
         State::Locked => (t("Locked", "Terkunci"), OK),
         State::Stale => (t("Old picture", "Gambar lama"), AMBER),
         State::Lost => (t("Signal lost", "Sinyal hilang"), CORAL),

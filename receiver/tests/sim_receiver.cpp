@@ -90,6 +90,10 @@ std::string request_usb3(const Adapter &a, bool) {
 
 namespace wsdr {
 
+// Penguatan di bawah 0 dB seperti yang terukur di Archer T3U Plus pada 5765 MHz, untuk setiap dua kode chip mulai 0x50.
+// Sengaja ditulis lagi di sini, supaya tabel di penerimanya ikut teruji.
+constexpr double kMeasured[] = {0, -3.6, -5.6, -7.4, -9.3, -16.1, -18.9, -20.8, -22.7, -24.8, -26.8, -28.7};
+
 const char *rx_state_name(RxState s) {
   static const char *const names[] = {"closed", "opening", "starting", "streaming", "lost", "error"};
   return names[static_cast<int>(s)];
@@ -225,7 +229,9 @@ void Receiver::worker() {
     live = std::move(now);
 
     std::fill(iq.begin(), iq.end(), 0.f);
-    const double gain_db = s.agc ? 15 : s.gain_db;
+    const int igi = igi_for(s.gain_db, false);
+    const double gain_db = s.agc ? 15 : igi > 0x50 ? kMeasured[std::min<size_t>((igi - 0x50) / 2, std::size(kMeasured) - 1)]
+                                                   : gain_of(igi, false);
     const float gain = static_cast<float>(std::pow(10, (gain_db - 30) / 20));
     for (Live &l : live) l.signal->add(iq.data(), n, 700 * gain * static_cast<float>(std::pow(10, -l.vtx.weaker_db / 20)));
     // Penyaring DC RTL8812BU, satu kutub di 28 kHz menurut pengukuran fpvDROID. Dekoder HDZero mengembalikan efeknya,
@@ -251,7 +257,7 @@ void Receiver::worker() {
     for (size_t i = 0; i < n; i++)
       words[i] = static_cast<uint64_t>(level[2 * i] & 0xFFF) | static_cast<uint64_t>(level[2 * i + 1] & 0xFFF) << 12;
     at = (at + 7919) % (noise.size() - 2 * n);
-    m.gain_db = s.agc ? -1 : gain_db;
+    m.gain_db = s.agc ? -100 : gain_of(igi, false);
     _sink(reinterpret_cast<const uint8_t *>(words.data()), 8 * n, m);
     m.seq++, m.gap = 0;
     {

@@ -47,6 +47,7 @@ Untuk HDZero, R2 (5695 MHz) dan R7 (5880 MHz) tepat pada langkah 5 MHz milik pen
 | Yang terlihat | Artinya | Yang dilakukan |
 |---|---|---|
 | Mencari sinyal | Dongle jalan, tetapi belum ada video di kanal itu | Periksa pemancar dan kanalnya, atau jalankan Pindai |
+| Terlalu dekat | Sinyal HDZero terlalu kuat untuk dongle walau penguatannya sudah terendah. Gambarnya rusak | Jauhkan pemancar 2 sampai 3 meter atau kecilkan dayanya |
 | Gambar lama | Belum ada gambar baru selama lebih dari 0,15 detik | Tunggu. Kalau berulang, periksa beban USB |
 | Sinyal hilang | Tidak ada gambar selama satu detik. Pemancar mati atau terlalu jauh | Aplikasi terus mencari sendiri |
 | Dongle berjalan di USB 2 | Port atau kabelnya tidak membawa USB 3 | Pindahkan dongle ke port USB 3 |

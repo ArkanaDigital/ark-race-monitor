@@ -227,6 +227,13 @@ impl Page {
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                         self.basics(ui, v, engine, wall);
                         ui.add_space(6.);
+                        if slot.link.too_strong() {
+                            let text = t(
+                                "The transmitter is too close to the dongle, so the picture breaks up. Move it away or lower its power.",
+                                "Pemancar terlalu dekat dengan dongle, jadi gambarnya rusak. Jauhkan atau kecilkan dayanya.",
+                            );
+                            ui.label(RichText::new(text).color(AMBER));
+                        }
                         self.matrix(ui, v);
                         ui.add_space(6.);
                         self.dongles(ui, v, engine);

@@ -86,7 +86,7 @@ index b766a37..8e88d8b 100644
  };
  using FrameSink = std::function<void(const Frame &)>;
 diff --git a/native/radio/radio.cpp b/native/radio/radio.cpp
-index e588b27..d7ea240 100644
+index e588b27..45ddf90 100644
 --- a/native/radio/radio.cpp
 +++ b/native/radio/radio.cpp
 @@ -17,6 +17,10 @@
@@ -170,7 +170,7 @@ index e588b27..d7ea240 100644
      // frequency, and then it is tuned as the new ones are.)
      on_bank(m.stale && n <= zeros.size() ? zeros.data() : b, n, m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz + _beside,
 -            m.stale ? -1 : m.gain_db);
-+            m.stale ? -1 : m.gain_db, m.stale);
++            m.stale ? -100 : m.gain_db, m.stale);
    });
  }
  

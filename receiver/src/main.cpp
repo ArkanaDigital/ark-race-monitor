@@ -251,7 +251,7 @@ class Station {
     o << ",\"hdz\":{\"locked\":" << (s.locked ? "true" : "false") << ",\"picture\":" << (s.picture ? "true" : "false")
       << ",\"mode\":" << quote(s.mode) << ",\"unsupported\":" << quote(s.unsupported) << ",\"fps\":" << s.fps
       << ",\"snr\":" << s.snr_db << ",\"load\":" << s.load << ",\"gain\":" << s.gain_db << ",\"level\":" << s.level
-      << ",\"lost\":" << s.lost << "}";
+      << ",\"strong\":" << (s.strong ? "true" : "false") << ",\"lost\":" << s.lost << "}";
     if (_scan_step >= 0) {
       o << ",\"hdz_scan\":{\"step\":" << std::min(_scan_step, 8) << ",\"steps\":8,\"done\":" << (stepping() ? "false" : "true")
         << ",\"found\":[";
@@ -273,8 +273,7 @@ class Station {
       if (mine != _tune) return;
       const double t = std::chrono::duration<double>(b.t.time_since_epoch()).count();
       if (_first_bank == 0) _first_bank = t;
-      const double db = _hdz.bank({b.data, b.seq, b.gen, b.shift_hz, b.gain_db, t, b.stale});
-      if (db >= 0) _radio.raw_gain(db);
+      if (const auto db = _hdz.bank({b.data, b.seq, b.gen, b.shift_hz, b.gain_db, t, b.stale})) _radio.raw_gain(*db);
     });
   }
   void next_hdz_step() {

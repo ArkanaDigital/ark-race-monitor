@@ -254,6 +254,35 @@ def test_hdz540():
     return hdz("HDZ540", 4, (720, 536), 90, 43, "540p90 crop")
 
 
+def test_hdz540_sempit():
+    return hdz("HDZ540S", 5, (720, 536), 60, 43, "540p60")
+
+
+def test_hdz_dekat():
+    """Pemancar yang makin dekat ke dongle: penguatannya turun di bawah 0 dB, lalu diam di tingkat yang bersih. Yang masih
+    terlalu kuat dilaporkan."""
+    near = lambda db: (D1, f"vtx 5473 HDZ540S 5 {-db}")
+    scene, gains = Scene(*near(38)), []
+
+    def clean(rx):  # penguatan yang bolak-balik tidak pernah sampai di rentang ini
+        h = rx.status.get("hdz", {})
+        return 85 <= h.get("level", 0) <= 260 and h["snr"] > 28 and not h["strong"]
+    with Rx(scene, 1, "2.2") as rx:
+        rx.send("hdzero 5473 1")
+        took = rx.until(clean, 3, "sinyal bersih")
+        time.sleep(3)
+        text = quality(rx.pics()[-120:], 5, 1, 60)
+        for db in range(24, 51, 2):
+            scene.write(*near(db))
+            time.sleep(0.6)
+            rx.until(clean, 1.5, f"tenang pada {db} dB")
+            gains.append(rx.status["hdz"]["gain"])
+        assert gains == sorted(gains, reverse=True) and gains[-1] < -25, gains
+        scene.write(*near(75))
+        rx.until(lambda r: r.status["hdz"]["strong"], 4, "terlalu kuat")
+    return f"bersih setelah {took:.2f} s, {text}, penguatan {gains[0]:.0f} sampai {gains[-1]:.0f} dB"
+
+
 def test_hdz1080():
     return hdz("HDZ1080", 2, (1440, 1080), 30, 169, "1080p30")
 

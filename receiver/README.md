@@ -37,6 +37,7 @@ python3 receiver/tests/uji_sim.py receiver/keluaran/ark-rx-sim
 - **Pemindaian dan status dibuka untuk program lain**, dan setiap gambar membawa nomor bidang serta waktu tibanya dari USB.
 - **Pemancar dekat ditemukan di semua kanal.** Kepyur menilai letak sinyal dari kaki spektrumnya. Pada pemancar yang kuat kaki itu melewati tepi jendela pindai, jadi R1, R7, R8 dan seluruh band Fatshark tidak pernah masuk daftar. Di sini yang dinilai pusat sinyalnya. Kanal E8 juga ikut dipindai.
 - **Pemancar yang ditemukan tetap terdaftar sampai pindainya selesai.** Di Kepyur satu putaran yang melewatkannya langsung menghapusnya dari daftar.
+- **Pemancar HDZero yang dekat tetap terbaca.** Di wifi-sdr penguatan dongle berhenti di 0 dB, padahal pemancar di ruangan yang sama masih terlalu kuat di situ. Di sini penguatannya turun sampai −28,7 dB, dan sudah diatur sebelum sinyalnya dicari.
 - **Bidang analog dikirim apa adanya.** Penyatuan kedua bidang dikerjakan GPU aplikasi. Lihat [hasil pengukuran](../docs/pengukuran.md).
 - **Semut dari kanal yang sudah kosong tidak dikirim.** Kepyur menahan kunci sampai lima detik setelah sinyalnya hilang, supaya gambar cepat kembali. Bidang yang digambar selama itu ditandai dan dibuang di sini.
 - **Penerima didahulukan macOS** ([priority.c](src/priority.c)). Dua utas pembaca USB memakai kelas waktu nyata seperti audio, dan dekodernya prioritas tinggi. Tanpa itu sampel HDZero kadang hilang dan gambar terlambat ketika Mac sedang sibuk.

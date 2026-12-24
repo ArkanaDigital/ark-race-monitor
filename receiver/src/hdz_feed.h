@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,13 +22,15 @@ class HdzFeed {
     const std::vector<uint8_t> &words;  // kata 64 bit wifi-sdr, 40 MS/s
     uint64_t seq;
     uint32_t gen;
-    double shift_hz, gain_db;  // gain_db < 0: tidak diketahui
+    double shift_hz, gain_db;  // gain_db -100: tidak diketahui
     double t;                  // saat tiba, detik
     bool stale;
   };
   struct State {
     bool locked = false;       // pewaktuannya terkunci. Belum berarti ada gambar.
     bool picture = false;      // gambar digital yang sah sedang datang
+    bool quiet = false;        // tidak ada simbol HDZero di kanal ini
+    bool strong = false;       // sudah di gain terendah dan masih terlalu kuat: gambarnya rusak
     uint64_t pictures = 0;     // gambar selesai sejak begin()
     std::string mode;          // "HDZero 720p60"
     std::string unsupported;   // mode VTX yang tidak didukung dekoder
@@ -42,8 +45,8 @@ class HdzFeed {
 
   void begin();  // kanal baru: dekoder baru mulai dari bank berikutnya
   void end();
-  // Utas DSP radio. Hasilnya gain baru yang diminta (dB), atau negatif bila tidak berubah.
-  double bank(const Bank &b);
+  // Utas DSP radio. Hasilnya gain baru (dB), bila harus berubah.
+  std::optional<double> bank(const Bank &b);
   double start_gain() const;
   State state() const;
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Pemancar HDZero maya. Simbolnya dari pemancar uji fpvDROID (native/tools/hdz_tx.h), yang interpolatornya terlalu
-// lambat untuk waktu nyata. Perbandingan 27:40 berulang tepat setiap 40 sampel, jadi di sini cukup 40 set koefisien.
+// lambat untuk waktu nyata. Perbandingan 27:40, atau 17:40 di pita sempit, berulang tepat setiap 40 sampel, jadi di
+// sini cukup 40 set koefisien.
 // Dibangun dengan -Dkp=kp_hdz.
 #include <cmath>
 #include <cstdio>
@@ -18,7 +19,7 @@ using cf = std::complex<float>;
 class Hdzero final : public Signal {
  public:
   Hdzero(const hdz::Mode &mode, int id, double offset_hz)
-      : _tx(options(mode, id)), _shift(static_cast<uint32_t>(static_cast<int64_t>(std::llround(offset_hz / 40e6 * 4294967296.0)))) {
+      : _tx(options(mode, id)), _step(hdz::msps(mode.band)), _shift(static_cast<uint32_t>(static_cast<int64_t>(std::llround(offset_hz / 40e6 * 4294967296.0)))) {
     const double beta = 5.65, half = kTaps / 2.0;
     const auto bessel0 = [](double x) {
       double s = 1, t = 1;
@@ -48,7 +49,7 @@ class Hdzero final : public Signal {
       _turn += _shift;
       iq[2 * i] += re * o.real() - im * o.imag();
       iq[2 * i + 1] += re * o.imag() + im * o.real();
-      _phase += 27;
+      _phase += _step;
       if (_phase >= 40) _phase -= 40, _from++;
     }
   }
@@ -98,6 +99,7 @@ class Hdzero final : public Signal {
   }
 
   kp::hdztx::Transmitter _tx;
+  const int _step;
   const uint32_t _shift;
   float _h[40][2 * kTaps];
   cf _osc[4096];
@@ -110,7 +112,8 @@ class Hdzero final : public Signal {
 }  // namespace
 
 std::unique_ptr<Signal> hdzero_signal(const std::string &kind, int id, double offset_hz) {
-  const hdz::Mode &m = kind == "HDZ1080" ? hdz::k1080p30 : kind == "HDZ540" ? hdz::k540p90crop : hdz::k720p60;
+  const hdz::Mode &m = kind == "HDZ1080" ? hdz::k1080p30 : kind == "HDZ540" ? hdz::k540p90crop
+                       : kind == "HDZ540S" ? hdz::k540p60 : hdz::k720p60;
   return std::make_unique<Hdzero>(m, id, offset_hz);
 }
 
