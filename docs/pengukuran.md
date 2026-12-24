@@ -134,12 +134,32 @@ Tabel lengkapnya ada di [bench/mutu.csv](../bench/mutu.csv).
 
 Gambar tetap ditampilkan sampai sinyalnya tidak bisa dikenali lagi. Begitu pemancarnya mati, gambarnya berhenti paling lama 0,04 detik kemudian, juga bila kanal itu langsung diisi sinyal digital lain.
 
+## HDZero dari dekat
+
+Pemancar di ruangan yang sama jauh lebih kuat daripada pemancar di lintasan. Pada penguatan 0 dB, yang dulu paling rendah, sampelnya terpotong dan gambarnya rusak. Sekarang penguatannya bisa turun sampai −28,7 dB. Tabel ini dari pemancar simulasi 540p60 di L4.
+
+| Lebih kuat dari pemancar biasa | Penguatan yang dipilih | SNR | Yang terlihat |
+|---:|---:|---:|---|
+| 0 dB | 12 dB | 37 dB | Gambar bersih |
+| 20 dB | −4 dB | 40 dB | Gambar bersih |
+| 38 dB | −19 dB | 41 dB | Gambar bersih |
+| 50 dB | −29 dB | 42 dB | Gambar bersih |
+| 60 dB | −29 dB | 18 dB | Gambar rusak, slotnya menampilkan **Terlalu dekat** |
+
+Di semua baris gambarnya sudah mengalir 0,2 detik setelah pindah kanal. Pindai HDZero memeriksa penguatan dengan cara yang sama, jadi pemancar yang dekat dan yang jauh sama-sama ditemukan. Ke-20 kanal selesai dalam sekitar 4 detik dengan lima pemancar menyala.
+
+Chip dongle juga punya penyaring yang membuang tegangan DC. Di kanal yang bukan kelipatan 5 MHz penyaring itu jatuh di atas pembawa data, dan beberapa blok di setiap gambar salah walau sinyalnya kuat. Penerima sekarang membalik penyaring itu di sampelnya. Bebannya sekitar 1,7 % satu inti CPU per sumber HDZero, belum termasuk di tabel beban di atas.
+
+| Blok yang salah di latar yang rata, L4, 540p60 dan 720p60 | Sebelum | Sekarang |
+|---|---:|---:|
+| Sudut penyaring 14, 28 dan 42 kHz | 0,45 sampai 0,98 % | 0,02 sampai 0,08 % |
+
 ## Uji otomatis
 
-- 20 uji penerima: NTSC, PAL, HDZero 720p60, 540p90 dan 1080p30, pindah kanal, tiga jenis pemindaian, pemancar yang sangat dekat, sinyal hilang dan lemah, USB macet, cabut, dan pindah ke USB 3.
-- 31 uji aplikasi: pemetaan dongle, dua slot yang memperebutkan satu dongle, port yang ditukar, dongle dengan MAC kembar, perubahan yang gagal, pemindaian yang dibatalkan, dongle yang dipinjam lalu dikembalikan, dan pemulihan profil.
+- 23 uji penerima: NTSC, PAL, HDZero 720p60, 540p90, 540p60 dan 1080p30, pindah kanal, tiga jenis pemindaian, pemancar yang sangat dekat, penyaring DC, sinyal hilang dan lemah, USB macet, cabut, dan pindah ke USB 3.
+- 32 uji aplikasi: pemetaan dongle, dua slot yang memperebutkan satu dongle, port yang ditukar, dongle dengan MAC kembar, perubahan yang gagal, pemindaian yang dibatalkan, dongle yang dipinjam lalu dikembalikan, dan pemulihan profil.
 
-Semuanya lulus lima putaran berturut-turut di Mac mini M2 Pro. Penerimanya juga dibangun di Linux, dan 10 ujinya lulus di sana.
+Semuanya lulus lima putaran berturut-turut di Mac mini M2 Pro. Penerimanya juga dibangun di Linux, dan 14 ujinya lulus di sana.
 
 ## Dongle fisik
 
@@ -172,10 +192,16 @@ Teks OSD tajam dan garis tegak tetap lurus. Bintik halus di gambarnya berasal da
 | Pilot dijeda untuk memindai, lalu dikembalikan | Kembali ke kanal semula |
 | Beban dekoder analog | Sekitar 13 % satu inti CPU |
 | Sepuluh kanal kosong, sebagian ramai oleh Wi-Fi | Tidak ada kunci atau gambar palsu |
+| Pindai HDZero di 20 kanal kosong, tiga kali | 2,4 sampai 2,6 detik, tidak ada kanal palsu, 0 sampel hilang |
+
+Dua sifat dongle ini diukur dari Wi-Fi yang ada di sekitarnya dan dari derau penerimanya sendiri. Yang disimpan hanya kuat sinyal dan spektrum rata-ratanya.
+
+- **Penguatan di bawah 0 dB**, diukur di 5765 MHz: −3,6, −5,6, −7,4, −9,3, −16,1, −18,9, −20,8, −22,7, −24,8, −26,8 dan −28,7 dB. Menurut tabel di chipnya, di kanal 5 GHz yang lebih rendah nilainya 3 sampai 7 dB lebih tinggi. Itu tidak mengganggu, karena setelah setiap perubahan tingkat sinyalnya diukur lagi.
+- **Sudut penyaring DC** berubah menurut penguatan. Di 13 penguatan dari −20,8 sampai 36,1 dB nilainya 12 sampai 43 kHz, berkelompok di sekitar 14, 29 dan 42 kHz. Penerima memakai 28 kHz untuk semuanya.
 
 ## Belum diverifikasi
 
-- Gambar HDZero langsung dari udara, termasuk OSD-nya.
+- Gambar HDZero yang bersih langsung dari udara, termasuk OSD-nya. Pada percobaan pertama whoop di L4 terlalu kuat untuk penguatan 0 dB (tingkat 974 sampai 1028, SNR 11,6 sampai 14,3 dB) dan gambarnya rusak. Penguatan yang lebih rendah dibuat karena itu, dan belum dicoba dengan pemancar yang sesungguhnya.
 - Empat dongle fisik sekaligus, dan beberapa dongle pada satu pengendali USB.
 - Dongle fisik yang dipindahkan aplikasi ini dari USB 2 ke USB 3.
 - Latensi kamera ke layar. Itu perlu alat ukur optik.
