@@ -20,7 +20,7 @@ A native race monitor for FPV events on Apple Silicon Macs. Four or nine live fe
 - **Four or nine pilots at once.** Mix NTSC, PAL and HDZero freely in a 2 × 2 or 3 × 3 grid. Click a picture or press its number to see that pilot full size.
 - **A clean view for the audience.** Press `A` and everything but the pictures, names and numbers disappears.
 - **Low delay by design.** The newest picture always wins and nothing queues up. Fields are joined on the GPU without waiting for the next one. See [the numbers](#measured).
-- **It finds the channels.** Scan Raceband, the other 5.8 GHz bands or Low Band for analog, and R1 to R8 for real HDZero pictures. Scans use a spare dongle, or ask before pausing a pilot.
+- **It finds the channels.** Scan Raceband, the other 5.8 GHz bands or Low Band for analog, and all 20 HDZero channels for real digital pictures. Scans use a spare dongle, or ask before pausing a pilot.
 - **Pilots stay in their own slot.** Dongles are recognised by their address, not by the order they were plugged in. When in doubt, the app asks instead of guessing.
 - **Trouble stays in one slot.** Every dongle has its own receiver process. Unplug one and the others keep running.
 - **Status you can trust.** Searching, locked, old picture, signal lost and unplugged all look different. A live slot never shows demo footage, and a value nobody measured is a dash.

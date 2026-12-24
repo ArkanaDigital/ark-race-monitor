@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -40,7 +41,10 @@ using namespace ark;
 namespace {
 
 std::atomic<bool> g_stop{false};
-constexpr double kRace[8] = {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917};
+// Kanal pemancar HDZero: Raceband, Low Band, lalu E1, F1, F2 dan F4.
+constexpr double kHdzero[] = {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917, 5362, 5399,
+                              5436, 5473, 5510, 5547, 5584, 5621, 5705, 5740, 5760, 5800};
+constexpr int kSteps = std::size(kHdzero);
 
 enum Exit { kOk = 0, kUsage = 2, kMissing = 3, kBusy = 4, kPermission = 5, kLost = 6, kFailed = 7, kUsb2 = 8 };
 
@@ -219,7 +223,7 @@ class Station {
 
   // Pindai HDZero: hasil hanya diterima setelah gambar digital yang sah benar-benar terdekode.
   void step() {
-    if (_scan_step < 0 || _scan_step >= 8) return;
+    if (!stepping()) return;
     const double now = steady_s(), first = _first_bank;
     if (first == 0) {
       if (now - _step_since > 3) next_hdz_step();
@@ -227,14 +231,14 @@ class Station {
     }
     const HdzFeed::State s = _hdz.state();
     if (s.pictures >= 3 && !s.mode.empty()) {
-      _found.push_back({kRace[_scan_step], s});
+      _found.push_back({kHdzero[_scan_step], s});
       next_hdz_step();
-    } else if (now - first > (s.locked || !s.unsupported.empty() ? 2.5 : 0.9)) {
-      if (!s.unsupported.empty()) _found.push_back({kRace[_scan_step], s});
+    } else if (now - first > (s.quiet ? 0 : s.locked || !s.unsupported.empty() ? 2.5 : 1.5)) {
+      if (!s.unsupported.empty()) _found.push_back({kHdzero[_scan_step], s});
       next_hdz_step();
     }
   }
-  bool stepping() const { return _scan_step >= 0 && _scan_step < 8; }
+  bool stepping() const { return _scan_step >= 0 && _scan_step < kSteps; }
   bool dead() const { return _radio.dead(); }
 
   std::string status() {
@@ -253,7 +257,7 @@ class Station {
       << ",\"snr\":" << s.snr_db << ",\"load\":" << s.load << ",\"gain\":" << s.gain_db << ",\"level\":" << s.level
       << ",\"strong\":" << (s.strong ? "true" : "false") << ",\"lost\":" << s.lost << "}";
     if (_scan_step >= 0) {
-      o << ",\"hdz_scan\":{\"step\":" << std::min(_scan_step, 8) << ",\"steps\":8,\"done\":" << (stepping() ? "false" : "true")
+      o << ",\"hdz_scan\":{\"step\":" << std::min(_scan_step, kSteps) << ",\"steps\":" << kSteps << ",\"done\":" << (stepping() ? "false" : "true")
         << ",\"found\":[";
       for (size_t i = 0; i < _found.size(); i++)
         o << (i ? "," : "") << "{\"mhz\":" << _found[i].mhz << ",\"mode\":" << quote(_found[i].state.mode)
@@ -277,12 +281,15 @@ class Station {
     });
   }
   void next_hdz_step() {
-    if (++_scan_step < 8) {
+    const auto beside = [&](const Found &f) { return std::fabs(f.mhz - kHdzero[_scan_step]) < 12; };
+    do _scan_step++;  // sinyal yang sudah ditemukan juga terlihat dari kanal tetangganya, misalnya R5 dari F4
+    while (stepping() && std::any_of(_found.begin(), _found.end(), beside));
+    if (stepping()) {
       {
         std::lock_guard<std::mutex> l(_m);
-        _mhz = kRace[_scan_step];
+        _mhz = kHdzero[_scan_step];
       }
-      tune_hdz(kRace[_scan_step]);
+      tune_hdz(kHdzero[_scan_step]);
     } else {
       _hdz.end();
       _radio.idle();

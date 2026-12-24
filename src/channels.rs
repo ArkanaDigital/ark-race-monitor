@@ -28,6 +28,11 @@ pub fn names(mhz: u16) -> Vec<String> {
     all
 }
 
+/// Kanal yang ada di pemancar HDZero: Raceband, Low Band, E1, F1, F2 dan F4.
+pub fn hdzero(channel: &str) -> bool {
+    channel.starts_with(['R', 'L']) || ["E1", "F1", "F2", "F4"].contains(&channel)
+}
+
 /// Kanal terdekat dari frekuensi hasil pengukuran, paling jauh 5 MHz.
 pub fn nearest(measured: f64) -> Option<u16> {
     let gap = |m: &u16| (f64::from(*m) - measured).abs();
@@ -51,5 +56,15 @@ mod tests {
         for bad in ["", "R", "R0", "R9", "Z1", "R12", "r1"] {
             assert_eq!(mhz(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn hdzero_punya_dua_puluh_kanal() {
+        let all = BANDS
+            .iter()
+            .flat_map(|b| (1..=8).map(|n| format!("{}{n}", b.0)));
+        assert_eq!(all.filter(|c| hdzero(c)).count(), 20);
+        assert!(["R1", "L4", "E1", "F4"].into_iter().all(hdzero));
+        assert!(!["A1", "B8", "E2", "F3", "F8"].into_iter().any(hdzero));
     }
 }

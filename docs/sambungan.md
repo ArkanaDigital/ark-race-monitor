@@ -38,9 +38,9 @@ Aplikasi mengingat dongle dari alamat MAC-nya, bukan dari urutan colok. Dongle y
 **Pindai** memakai dongle yang sedang bebas. Kalau semuanya terpakai, pilih pilot yang boleh dijeda. Setelah selesai atau dibatalkan, dongle itu kembali ke kanal semula.
 
 - **Analog** memindai Raceband dan band 5,8 GHz lain. **Low Band** dipindai terpisah. Hasilnya diurutkan dari sinkronisasi video yang paling stabil.
-- **HDZero** memeriksa R1 sampai R8 dan hanya melaporkan kanal yang benar-benar menghasilkan gambar digital.
+- **HDZero** memeriksa ke-20 kanalnya, yaitu R1 sampai R8, L1 sampai L8, E1, F1, F2 dan F4. Yang dilaporkan hanya kanal yang benar-benar menghasilkan gambar digital.
 
-Untuk HDZero, R2 (5695 MHz) dan R7 (5880 MHz) tepat pada langkah 5 MHz milik penerima. Kanal lain digeser secara digital paling jauh 2 MHz dan tetap didekode.
+Penerima menala di kelipatan 5 MHz. Kanal HDZero di antaranya, misalnya R1 dan L4, digeser secara digital paling jauh 2 MHz dan tetap didekode.
 
 ## Kalau gambar tidak muncul
 

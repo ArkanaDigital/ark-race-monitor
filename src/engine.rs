@@ -1874,7 +1874,7 @@ mod tests {
     #[test]
     fn ujung_ke_ujung_pindai_pinjam_batal_dan_pulih() {
         let one = "dongle 1 1 5000 02:00:00:00:00:01\n";
-        let Some(rig) = Rig::new("pindai", &format!("{one}{AIR}")) else {
+        let Some(rig) = Rig::new("pindai", &format!("{one}{AIR}vtx 5473 HDZ540S 4\n")) else {
             return;
         };
         rig.until("satu dongle", 5, |v| v.adapters.len() == 1);
@@ -1918,17 +1918,15 @@ mod tests {
         rig.engine.send(Msg::Scan(Kind::Hdzero, Some(0)));
         let v = rig.until("pindai HDZero", 30, done);
         let hits = &v.scan.as_ref().unwrap().hits;
-        assert_eq!(
-            (hits.len(), hits[0].mhz, hits[0].format.as_str()),
-            (1, 5843, "720p60")
-        );
+        let found: Vec<_> = hits.iter().map(|h| (h.mhz, h.format.as_str())).collect();
+        assert_eq!(found, [(5843, "720p60"), (5473, "540p60")]);
         rig.locked(0);
         // Pindah sistem tanpa membuka ulang dongle.
-        rig.apply(0, rig.slot(0, "R6", System::Hdzero, Some(1)))
+        rig.apply(0, rig.slot(0, "L4", System::Hdzero, Some(1)))
             .unwrap();
         let v = rig.locked(0);
         assert!(
-            matches!(&v.slots[0].link, Link::Live(l) if l.signal.format == "720p60" || l.signal.format.is_empty())
+            matches!(&v.slots[0].link, Link::Live(l) if l.signal.format == "540p60" || l.signal.format.is_empty())
         );
     }
 

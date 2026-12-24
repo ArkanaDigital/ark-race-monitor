@@ -364,13 +364,20 @@ def test_pindai_rendah():
 
 
 def test_pindai_hdzero():
-    scene = Scene(D1, "vtx 5695 HDZ720 1", "vtx 5880 HDZ1080 2", "vtx 5769 NTSC 3")
+    """Semua kanal pemancar HDZero: Raceband, Low Band, E1, F1, F2 dan F4. Kanal kosong dilewati dengan cepat, yang jauh
+    tetap ditemukan, dan SNR-nya dicatat setelah penguatannya pas."""
+    scene = Scene(D1, "vtx 5695 HDZ720 1", "vtx 5880 HDZ1080 2", "vtx 5769 NTSC 3", "vtx 5473 HDZ540S 4 -38", "vtx 5399 HDZ720 5 30", "vtx 5800 HDZ720 6")
     with Rx(scene, 1, "2.2") as rx:
         rx.send("pindai hdzero 1")
-        took = rx.until(lambda r: r.status.get("hdz_scan", {}).get("done"), 25, "delapan kanal")
-        found = [(f["mhz"], f["mode"]) for f in rx.status["hdz_scan"]["found"]]
-        assert found == [(5695, "HDZero 720p60"), (5880, "HDZero 1080p30")], found
-        return f"8 kanal {took:.1f} s, {found}"
+        took = rx.until(lambda r: r.status.get("hdz_scan", {}).get("done"), 30, "semua kanal")
+        scan = rx.status["hdz_scan"]
+        found = [(f["mhz"], f["mode"]) for f in scan["found"]]
+        want = [(5695, "HDZero 720p60"), (5880, "HDZero 1080p30"), (5399, "HDZero 720p60"), (5473, "HDZero 540p60"), (5800, "HDZero 720p60")]
+        assert found == want and scan["steps"] == 20, scan
+        assert took < 6, f"{took:.1f} s"
+        snr = {f["mhz"]: round(f["snr"]) for f in scan["found"]}
+        assert snr[5473] > 35 and 12 < snr[5399] < 22 and min(snr[m] for m in (5695, 5880, 5800)) > 30, snr
+        return f"20 kanal {took:.1f} s, SNR {snr}"
 
 
 def test_sinyal_hilang():

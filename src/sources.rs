@@ -279,7 +279,7 @@ impl Page {
             if let Some(system) = segmented(ui, d.system, &kinds) {
                 self.edit(v, |s| {
                     s.system = system;
-                    if system == System::Hdzero && !s.channel.starts_with('R') {
+                    if system == System::Hdzero && !channels::hdzero(&s.channel) {
                         s.channel = "R1".into();
                     }
                 });
@@ -347,9 +347,10 @@ impl Page {
                 text,
             );
         }
+        let has = |c: &str| d.system == System::Analog || channels::hdzero(c);
         let bands = BANDS
             .iter()
-            .filter(|b| d.system == System::Analog || b.0 == 'R');
+            .filter(|b| (1..=8).any(|n| has(&format!("{}{n}", b.0))));
         for (band, name, row) in bands {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), cell.y), Sense::hover());
             put(
@@ -362,6 +363,9 @@ impl Page {
                 let at = pos2(r.left() + label + n as f32 * (cell.x + gap), r.top());
                 let c = Rect::from_min_size(at, cell);
                 let channel = format!("{band}{}", n + 1);
+                if !has(&channel) {
+                    continue;
+                }
                 let res = ui.interact(c, ui.scope_id().with(("kanal", &channel)), Sense::click());
                 let user = v.slots.iter().enumerate().find(|(j, s)| {
                     *j != self.slot && s.setup.receiver.is_some() && s.setup.mhz() == mhz

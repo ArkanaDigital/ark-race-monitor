@@ -105,10 +105,10 @@ impl Slot {
             Err(tr!("Enter a pilot name first.", "Isi nama pilot dulu."))
         } else if channels::mhz(&self.channel).is_none() {
             Err(tr!("Unknown channel.", "Kanal tidak dikenal."))
-        } else if self.system == System::Hdzero && !self.channel.starts_with('R') {
+        } else if self.system == System::Hdzero && !channels::hdzero(&self.channel) {
             Err(tr!(
-                "HDZero uses Raceband R1 to R8 here.",
-                "HDZero di sini memakai Raceband R1 sampai R8."
+                "HDZero has channels R1 to R8, L1 to L8, E1, F1, F2 and F4.",
+                "Kanal HDZero hanya R1 sampai R8, L1 sampai L8, E1, F1, F2 dan F4."
             ))
         } else {
             Ok(())
@@ -343,6 +343,8 @@ mod tests {
             name: " ".into(),
             ..p.slots[4].clone()
         };
+        p.slots[6].system = System::Hdzero;
+        p.slots[6].channel = "L4".into();
         // Dibaca dari berkas: operator diberi tahu, dan tulisannya sendiri tidak hilang saat disimpan lagi.
         let path = folder("dibetulkan");
         fs::write(&path, serde_json::to_vec(&p).unwrap()).unwrap();
@@ -361,6 +363,7 @@ mod tests {
         assert!(p.slots[2].receiver.is_none(), "port yang sama");
         assert!(p.slots[5].receiver.is_some(), "kembar di port lain");
         assert_eq!(p.slots[3].channel, "R8");
+        assert_eq!(p.slots[6].channel, "L4", "HDZero punya Low Band");
         assert_eq!(
             (p.slots[4].name.as_str(), p.slots[4].check()),
             ("Pilot 5", Ok(()))

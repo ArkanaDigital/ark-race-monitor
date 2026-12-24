@@ -20,7 +20,7 @@ Monitor lomba FPV native untuk Mac Apple Silicon. Empat atau sembilan gambar lan
 - **Empat atau sembilan pilot sekaligus.** NTSC, PAL dan HDZero boleh dicampur di kisi 2 × 2 atau 3 × 3. Klik gambar atau tekan nomornya untuk menampilkan satu pilot sepenuh layar.
 - **Tampilan bersih untuk penonton.** Tekan `A`, dan yang tersisa hanya gambar, nama dan nomor pilot.
 - **Jeda dibuat serendah mungkin.** Gambar terbaru selalu didahulukan dan tidak ada antrean yang menumpuk. Kedua bidang video disatukan di GPU tanpa menunggu bidang berikutnya. Lihat [hasil ukurnya](#hasil-ukur).
-- **Kanal dicarikan.** Pindai Raceband, band 5,8 GHz lain atau Low Band untuk analog, dan R1 sampai R8 untuk gambar HDZero yang benar-benar terbaca. Pemindaian memakai dongle cadangan, atau bertanya dulu sebelum menjeda pilot.
+- **Kanal dicarikan.** Pindai Raceband, band 5,8 GHz lain atau Low Band untuk analog, dan ke-20 kanal HDZero untuk gambar digital yang benar-benar terbaca. Pemindaian memakai dongle cadangan, atau bertanya dulu sebelum menjeda pilot.
 - **Pilot tidak tertukar.** Dongle dikenali dari alamatnya, bukan urutan colok. Kalau ragu, aplikasi bertanya dan tidak menebak.
 - **Gangguan berhenti di satu slot.** Setiap dongle punya proses penerima sendiri. Cabut satu, gambar pilot lain tetap jalan.
 - **Status yang bisa dipercaya.** Mencari, terkunci, gambar lama, sinyal hilang dan USB lepas dibedakan jelas. Slot langsung tidak pernah diisi gambar demo, dan angka yang belum diukur ditulis sebagai tanda pisah.
