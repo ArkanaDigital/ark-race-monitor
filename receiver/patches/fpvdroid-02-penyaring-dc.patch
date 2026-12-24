@@ -1,9 +1,9 @@
 diff --git a/native/radio/dc_back.h b/native/radio/dc_back.h
 new file mode 100644
-index 0000000..ba86e94
+index 0000000..e56f97b
 --- /dev/null
 +++ b/native/radio/dc_back.h
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,54 @@
 +// Ark: what the adapter's DC filter took, put back into the samples.
 +//
 +// The filter is a high pass of one pole at the samples' 0 Hz (dsp/hdz/frontend.h kDcCornerHz). On every channel that is
@@ -12,8 +12,9 @@ index 0000000..ba86e94
 +// the signal. In the samples it is undone whole: x = y + w L, with L the running integral of y. L leaks at kLeakHz, so that
 +// noise does not run away in it, and the adapter's own offset is taken off first.
 +//
-+// The corner goes with the gain: 14, 29 or 42 kHz on an Archer T3U Plus. One value does for all three (docs/pengukuran.md
-+// of ark-race-monitor).
++// The corner goes with the gain: 14, 29 or 42 kHz on an Archer T3U Plus. One value is used for all three. In recordings of a
++// real transmitter 0.04 to 0.18 % of the blocks still came out wrong with it, all from carriers next to the samples' 0 Hz
++// (docs/pengukuran.md of ark-race-monitor), so the narrow band is received beside it (Ark's hdz_feed.cpp).
 +#pragma once
 +#include <algorithm>
 +#include <cmath>

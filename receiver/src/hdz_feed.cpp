@@ -146,6 +146,15 @@ bool HdzFeed::load_font(const std::string &bmp) {
 
 double HdzFeed::start_gain() const { return kp::HdzGain::kStart; }
 
+// Dongle hanya bisa ditala pada kelipatan 5 MHz, dan penyaring DC-nya merusak pembawa di sekitar pusatnya sendiri. Pita
+// sempit (±7,4 MHz) muat di samping pusat itu, jadi kanal di antara dua kelipatan ditala 8 atau 9 MHz di sampingnya. Pita
+// lebar (±11,7 MHz) tidak muat. Di kanal kelipatan 5 MHz pusatnya jatuh di tengah sinyal, yang memang kosong.
+double HdzFeed::centre(double hz) const {
+  std::lock_guard<std::mutex> l(_i->m);
+  const double off = std::remainder(hz, 5e6);
+  return _i->band == ::hdz::Band::Narrow && off != 0 ? hz - off + std::copysign(10e6, off) : 0;
+}
+
 void HdzFeed::begin() {
   _i->drop();
   std::lock_guard<std::mutex> l(_i->m);

@@ -271,13 +271,15 @@ class Station {
  private:
   void tune_hdz(double mhz) {
     const unsigned mine = ++_tune;  // bank kanal sebelumnya yang masih di jalan tidak ikut
+    const bool watching = !stepping();
     _hdz.begin();
     _first_bank = 0, _step_since = steady_s();
-    _radio.raw(mhz * 1e6, _hdz.start_gain(), [this, mine](const kp::Radio::RawBank &b) {
+    _radio.raw(mhz * 1e6, _hdz.start_gain(), [this, mine, mhz, watching](const kp::Radio::RawBank &b) {
       if (mine != _tune) return;
       const double t = std::chrono::duration<double>(b.t.time_since_epoch()).count();
       if (_first_bank == 0) _first_bank = t;
       if (const auto db = _hdz.bank({b.data, b.seq, b.gen, b.shift_hz, b.gain_db, t, b.stale})) _radio.raw_gain(*db);
+      if (watching) _radio.raw_centre(_hdz.centre(mhz * 1e6));
     });
   }
   void next_hdz_step() {

@@ -40,7 +40,7 @@ Aplikasi mengingat dongle dari alamat MAC-nya, bukan dari urutan colok. Dongle y
 - **Analog** memindai Raceband dan band 5,8 GHz lain. **Low Band** dipindai terpisah. Hasilnya diurutkan dari sinkronisasi video yang paling stabil.
 - **HDZero** memeriksa ke-20 kanalnya, yaitu R1 sampai R8, L1 sampai L8, E1, F1, F2 dan F4. Yang dilaporkan hanya kanal yang benar-benar menghasilkan gambar digital.
 
-Penerima menala di kelipatan 5 MHz. Kanal HDZero di antaranya, misalnya R1 dan L4, digeser secara digital paling jauh 2 MHz dan tetap didekode.
+Dongle hanya bisa ditala di kelipatan 5 MHz. Untuk kanal HDZero di antaranya, misalnya R1 dan L4, selisihnya digeser secara digital. Mode 540p60 pita sempit ditala 8 atau 9 MHz di samping kanalnya, karena tepat di pusat dongle selalu ada sedikit data yang rusak.
 
 ## Kalau gambar tidak muncul
 

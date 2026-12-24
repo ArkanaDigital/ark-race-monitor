@@ -48,6 +48,8 @@ class HdzFeed {
   // Utas DSP radio. Hasilnya gain baru (dB), bila harus berubah.
   std::optional<double> bank(const Bank &b);
   double start_gain() const;
+  // Pusat dongle yang pas untuk kanal hz (Hz) dan pita yang terlihat. 0: yang terdekat.
+  double centre(double hz) const;
   State state() const;
 
  private:

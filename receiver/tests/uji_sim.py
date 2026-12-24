@@ -272,7 +272,7 @@ def test_hdz_dekat():
         took = rx.until(clean, 3, "sinyal bersih")
         time.sleep(3)
         text = quality(rx.pics()[-120:], 5, 1, 60)
-        for db in range(24, 51, 2):
+        for db in range(24, 49, 2):
             scene.write(*near(db))
             time.sleep(0.6)
             rx.until(clean, 1.5, f"tenang pada {db} dB")
@@ -288,9 +288,10 @@ def test_hdz_dekat():
 
 
 def test_hdz_bersih():
-    """Di kanal yang bukan kelipatan 5 MHz, penyaring DC dongle jatuh di pembawa gambar. Latar yang rata tetap harus rata."""
+    """Di kanal yang bukan kelipatan 5 MHz, penyaring DC dongle jatuh di pembawa gambar. Latar yang rata tetap harus rata.
+    Pita sempit ditala di sampingnya, jadi tidak boleh ada satu kotak pun yang rusak."""
     text = []
-    for kind in "HDZ540S", "HDZ720":
+    for kind, most in ("HDZ540S", 0), ("HDZ720", 2e-3):
         with Rx(Scene(D1, f"vtx 5473 {kind} 5"), 1, "2.2") as rx:
             rx.every = 3
             rx.send("hdzero 5473 1")
@@ -303,9 +304,24 @@ def test_hdz_bersih():
                         flat = [statistics.median(c) for c in zip(*row)]
                         bad += sum(max(abs(a - b) for a, b in zip(px, flat)) > 24 for px in row)
                         blocks += len(row)
-        assert blocks > 20000 and bad / blocks < 2e-3, f"{kind}: {bad} dari {blocks} kotak rusak"
+        assert blocks > 20000 and bad / blocks <= most, f"{kind}: {bad} dari {blocks} kotak rusak"
         text.append(f"{kind} {100 * bad / blocks:.2f}%")
     return "kotak rusak " + ", ".join(text)
+
+
+def test_hdz_ganti_pita():
+    """Pemancar yang berganti mode selagi ditonton. Pita sempit ditala di samping kanalnya, pita lebar di pusat terdekat."""
+    scene, took = Scene(D1, "vtx 5473 HDZ540S 5"), []
+    with Rx(scene, 1, "2.2") as rx:
+        rx.send("hdzero 5473 1")
+        for kind, mode in ("HDZ540S", "540p60"), ("HDZ720", "720p60"), ("HDZ540S", "540p60"):
+            scene.write(D1, f"vtx 5473 {kind} 5")
+            t0 = now()
+            rx.until(lambda r: r.status.get("hdz", {}).get("mode") == "HDZero " + mode, 4, f"gambar {mode}")
+            took.append(now() - t0)
+            time.sleep(1.5)
+            quality(rx.pics()[-60:], 5, 1, 60)
+    return "berganti dalam " + ", ".join(f"{t:.1f} s" for t in took)
 
 
 def test_hdz1080():

@@ -86,7 +86,7 @@ index b766a37..8e88d8b 100644
  };
  using FrameSink = std::function<void(const Frame &)>;
 diff --git a/native/radio/radio.cpp b/native/radio/radio.cpp
-index e588b27..45ddf90 100644
+index e588b27..7fc4cfd 100644
 --- a/native/radio/radio.cpp
 +++ b/native/radio/radio.cpp
 @@ -17,6 +17,10 @@
@@ -213,8 +213,11 @@ index e588b27..45ddf90 100644
    }
    _banks++;
    _qcv.notify_one();
-@@ -253,8 +277,9 @@ void Radio::tune(double hz, int rate_sel) {
+@@ -251,10 +275,12 @@ void Radio::tune(double hz, int rate_sel) {
+         KP_LOGI("radio: the chip's centre %.0f MHz, the carrier %+.1f MHz beside it", c / 1e6, (hz - c) / 1e6);
+       }
      }
++    if (_mode == Mode::Raw && _raw_centre > 0) s.freq = _req_centre = _raw_centre;
      _beside = hz - s.freq;
      // Auto: a watch's pick; a scan, a sweep and the stream test at what the chip idles at
 -    s.agc = _gain_db < 0;
@@ -225,7 +228,7 @@ index e588b27..45ddf90 100644
      _gain_now = s.agc ? -1 : s.gain_db;
    }
    _rx->set(s);
-@@ -279,6 +304,7 @@ void Radio::survey(bool low_band) {
+@@ -279,6 +305,7 @@ void Radio::survey(bool low_band) {
    _band.forget(5300e6, 6000e6, now_ms() - 60000);  // (as fpvDROID's sweep start; the toggle too, for a stale L picture)
    if (_mode == Mode::Scan && _loop) return;  // (read at the next pass's start)
    _loop = true, _passes = 0;
@@ -233,14 +236,14 @@ index e588b27..45ddf90 100644
    _mode = Mode::Scan;
    _mode_epoch++;
  }
-@@ -291,6 +317,25 @@ void Radio::watch(double hz) {
+@@ -291,6 +318,32 @@ void Radio::watch(double hz) {
    _mode_epoch++;
  }
  
 +void Radio::raw(double hz, double gain_db, RawSink sink) {
 +  std::lock_guard<std::mutex> l(_m);
 +  _loop = false, _passes = 0;
-+  _raw_hz = hz, _raw_gain = gain_db, _raw_sink = std::move(sink);
++  _raw_hz = hz, _raw_gain = gain_db, _raw_centre = 0, _raw_sink = std::move(sink);
 +  _mode = Mode::Raw;
 +  _mode_epoch++;
 +}
@@ -256,10 +259,17 @@ index e588b27..45ddf90 100644
 +  _rx->set(s);
 +}
 +
++void Radio::raw_centre(double hz) {
++  std::lock_guard<std::mutex> l(_m);
++  if (_mode != Mode::Raw || hz == _raw_centre) return;
++  _raw_centre = hz;
++  _mode_epoch++;  // (the DSP thread tunes)
++}
++
  void Radio::stream_test(int rate_sel, double seconds) {
    std::lock_guard<std::mutex> l(_m);
    _mode = Mode::Test;
-@@ -403,6 +448,7 @@ void Radio::dsp_loop() {
+@@ -403,6 +456,7 @@ void Radio::dsp_loop() {
        }
        if (!reopen()) {
          KP_LOGE("radio: receiver stopped: %s", rs.last_fault.c_str());
@@ -267,7 +277,7 @@ index e588b27..45ddf90 100644
          break;
        }
        faults = 0, fault_banks = ~0ull, reopen_banks = _banks;
-@@ -427,7 +473,17 @@ void Radio::dsp_loop() {
+@@ -427,7 +481,17 @@ void Radio::dsp_loop() {
        _ants = 1;
        _ant_active = -1;
        _gen_seen = ~0u;
@@ -286,7 +296,7 @@ index e588b27..45ddf90 100644
          double hz;
          {
            std::lock_guard<std::mutex> l(_m);
-@@ -464,6 +520,11 @@ void Radio::dsp_loop() {
+@@ -464,6 +528,11 @@ void Radio::dsp_loop() {
      case Mode::Watch: watch_analog(b); break;
      case Mode::Scan: handle_scan(b); break;
      case Mode::Test: handle_test(b); break;
@@ -298,7 +308,7 @@ index e588b27..45ddf90 100644
      case Mode::Idle: break;
      }
      {
-@@ -525,7 +586,6 @@ void Radio::scan_found(const std::vector<Pilot> &found, bool last) {
+@@ -525,7 +594,6 @@ void Radio::scan_found(const std::vector<Pilot> &found, bool last) {
    merge_pilots(_pilots, found);
    if (!last || _mode_epoch != _epoch_seen) return;  // (a mode asked for meanwhile stands)
    if (_loop) {  // (scan_next has started the next pass: _loop changes only with a new mode)
@@ -306,7 +316,7 @@ index e588b27..45ddf90 100644
      _passes++;
      _scan_t0_ms = now_ms();
      KP_LOGI("scan: pass %llu done, %zu pilot(s) listed", (unsigned long long)_passes, _pilots.size());
-@@ -645,7 +705,7 @@ std::string Radio::status_json() {
+@@ -645,7 +713,7 @@ std::string Radio::status_json() {
    if (_rx) rs = _rx->status();
    const int64_t t = now_ms();
    std::lock_guard<std::mutex> l(_m);
@@ -315,7 +325,7 @@ index e588b27..45ddf90 100644
    const char *usb = _fallback ? "fallback" : _faults.unstable(t) ? "unstable" : "ok";
    o << "{\"open\":" << (_open ? "true" : "false") << ",\"usb3\":" << (_superspeed ? "true" : "false")
      << ",\"chip\":" << jstr(_chip) << ",\"rx_state\":" << jstr(wsdr::rx_state_name(rs.state))
-@@ -653,6 +713,7 @@ std::string Radio::status_json() {
+@@ -653,6 +721,7 @@ std::string Radio::status_json() {
      << ",\"mode\":\"" << modes[static_cast<int>(_mode)] << "\",\"freq_hz\":" << _req_hz
      << ",\"watch_hz\":" << _watch_hz << ",\"fs\":" << rs.fs
      << ",\"banks\":" << _banks.load() << ",\"dropped\":" << _dropped.load()
@@ -323,7 +333,7 @@ index e588b27..45ddf90 100644
      << ",\"decode_dropped\":" << _ddropped.load() << ",\"restarts\":" << rs.restarts
      << ",\"reopens\":" << _reopens.load() << ",\"usb_unstable\":" << (_faults.unstable(t) ? "true" : "false")
      << ",\"dsp_load\":" << _load << ",\"antennas\":" << _ants.load() << ",\"gain_db\":" << _gain_now
-@@ -679,7 +740,7 @@ std::string Radio::status_json() {
+@@ -679,7 +748,7 @@ std::string Radio::status_json() {
      const auto &p = _pilots[i];
      o << (i ? "," : "") << "{\"mhz\":" << p.hz / 1e6
        << ",\"name\":" << jstr(p.name) << ",\"std\":" << jstr(p.std_name) << ",\"bars\":" << p.bars();
@@ -333,7 +343,7 @@ index e588b27..45ddf90 100644
    }
    o << "]}";
 diff --git a/native/radio/radio.h b/native/radio/radio.h
-index 4b7693e..cbb3133 100644
+index 4b7693e..bfd89d4 100644
 --- a/native/radio/radio.h
 +++ b/native/radio/radio.h
 @@ -13,6 +13,7 @@
@@ -358,7 +368,7 @@ index 4b7693e..cbb3133 100644
    void close();
    bool is_open() const;
    bool superspeed() const;
-@@ -60,14 +68,27 @@ public:
+@@ -60,14 +68,28 @@ public:
    // not watched.
    void scan(double prefer_hz = 0);
    // The looping scan (the Android apps): pass after pass over the bands, nothing watched, each pass's spectrum into
@@ -386,10 +396,11 @@ index 4b7693e..cbb3133 100644
 +  using RawSink = std::function<void(const RawBank &)>;
 +  void raw(double hz, double gain_db, RawSink sink);
 +  void raw_gain(double db);
++  void raw_centre(double hz);  // the chip's own centre from here on (0: the nearest to the carrier): the stream restarts
    // End a scan now: watch what it has found so far (as when it finishes), else idle. A looping scan: idle, the list
    // and the band picture kept. No-op outside a scan.
    void stop_scan();
-@@ -134,7 +155,7 @@ public:
+@@ -134,7 +156,7 @@ public:
    std::vector<Pilot> pilots();
  
  private:
@@ -398,7 +409,7 @@ index 4b7693e..cbb3133 100644
    struct Bank {
      std::vector<uint8_t> data;
      uint64_t seq;
-@@ -142,6 +163,7 @@ private:
+@@ -142,6 +164,7 @@ private:
      double fs, centre_hz, shift_hz;
      double gain_db;       // the gain the chip took it at (wifi-sdr's stamp, BankMeta::gain_db; < 0: not known)
      Clock::time_point t;  // when it arrived
@@ -406,7 +417,7 @@ index 4b7693e..cbb3133 100644
    };
    struct ScanStep {
      double hz;  // what to tune to: the centre of a 40 MHz span
-@@ -150,7 +172,7 @@ private:
+@@ -150,7 +173,7 @@ private:
    // ---- shared (radio.cpp) ----
    void dsp_loop();
    void on_bank(const uint8_t *b, size_t n, uint64_t seq, uint32_t gen, double fs, double centre, double shift,
@@ -415,7 +426,7 @@ index 4b7693e..cbb3133 100644
    void tune(double hz, int rate_sel);
    void handle_scan(Bank &b);
    void plan_pass();  // _plan: one pass's steps, from step 0
-@@ -180,6 +202,12 @@ private:
+@@ -180,6 +203,12 @@ private:
    FrameSink _frames;
    std::unique_ptr<wsdr::Receiver> _rx;
    int _fd = -1;                        // what open() was given, for reopen()
@@ -423,12 +434,12 @@ index 4b7693e..cbb3133 100644
 +  std::string _port;
 +  std::atomic<bool> _dead{false};
 +  RawSink _raw_sink, _raw_now;         // raw(): asked for (under _m), and the DSP thread's own
-+  double _raw_hz = 0, _raw_gain = 0;   // under _m
++  double _raw_hz = 0, _raw_gain = 0, _raw_centre = 0;  // under _m
 +  double _raw_now_hz = 0;              // the DSP thread's
    std::mutex _rxm;                     // reopen() against close(): the receiver is not theirs at once
    std::atomic<uint64_t> _reopens{0};
    mutable std::mutex _m;  // mode, pilots, status fields below
-@@ -211,7 +239,7 @@ private:
+@@ -211,7 +240,7 @@ private:
    double _at_hz = 0;                      // the hardware centre of the scan step being taken
    BandMap _band{5300e6, 6000e6, 0.5e6};   // every scan step's spectrum
    bool _superspeed = false, _open = false;
@@ -437,7 +448,7 @@ index 4b7693e..cbb3133 100644
  
    // bank queue
    std::mutex _qm;
-@@ -290,6 +318,7 @@ private:
+@@ -290,6 +319,7 @@ private:
      std::vector<float> d;
      float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread, its time there
      Clock::time_point t_done;      // when the DSP thread queued it
