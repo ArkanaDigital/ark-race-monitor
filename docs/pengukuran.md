@@ -198,18 +198,23 @@ Teks OSD tajam dan garis tegak tetap lurus. Bintik halus di gambarnya berasal da
 
 HDZero: satu whoop 540p60 pita sempit di L4, seruangan dengan dongle.
 
-| Yang diperiksa | Hasil |
-|---|---|
-| Gambar dan OSD | Dikenali dan terbaca, dengan beberapa kotak kecil yang salah |
-| Diterima dan ditampilkan aplikasi selama 6 detik | 60 gambar per detik, 4 dari 361 dilewati |
-| Sampel hilang dan sambungan ulang | 0 |
-| Penguatan yang dipilih, SNR | −19 dB, 28 sampai 30 dB |
-| Siap digambar sejak baris terakhir tiba lewat USB, p50 / p95 / p99 | 2,0 / 2,2 / 2,8 ms |
-| Rekaman pada penguatan 0 dB, batas lama | SNR 13 dB, gambarnya tidak bisa dikenali |
-| Rekaman pada penguatan −16 sampai −29 dB | SNR 29 sampai 31 dB, 2 sampai 10 dari 6.030 kotak salah |
-| Pindai HDZero selagi pemancar itu menyala | Lambat: 4 detik baru lima kanal |
+Pagi hari dongle masih ditala tepat di kanal. Dari hasil itu dibuat tala di samping kanal dan pindai yang lebih singkat. Keduanya diuji sore harinya dengan whoop yang sama.
 
-Tala di samping kanal dan pindai yang lebih singkat dibuat dari hasil ini. Keduanya belum dicoba lagi dengan pemancar yang sesungguhnya.
+| Yang diperiksa | Pagi, tala di kanal | Sore, tala di samping kanal |
+|---|---|---|
+| Gambar dan OSD | Dikenali dan terbaca, dengan beberapa kotak kecil yang salah | Bersih menurut operator |
+| Diterima dan ditampilkan aplikasi selama 6 detik | 60 gambar per detik, 4 dari 361 dilewati | 60 gambar per detik, 3 dari 361 dilewati |
+| Sampel hilang dan sambungan ulang | 0 | 0 |
+| Penguatan yang dipilih, SNR | −19 dB, 28 sampai 30 dB | −27 dB, 29 sampai 32 dB |
+| Siap digambar sejak baris terakhir tiba lewat USB, p50 / p95 / p99 | 2,0 / 2,2 / 2,8 ms | 2,1 / 2,8 / 3,3 ms |
+| Rekaman pada penguatan 0 dB, batas lama | SNR 13 dB, gambarnya tidak bisa dikenali | Tidak diulang |
+| Rekaman pada penguatan −29 sampai −16 dB: SNR | 29 sampai 31 dB | 30 dB pada −29 dB, 31 dB pada −21 dB, 25 dB pada −16 dB (8 % sampel terpotong) |
+| Rekaman yang sama: kotak yang salah, dari 6.030 | 2 sampai 10 per gambar | 1 sampai 3 per gambar |
+| Rekaman pada penguatan −9 dB | Tidak diukur | 40 % sampel terpotong, SNR 16 dB, 14 % kotak salah |
+| Pindai HDZero selagi pemancar itu menyala | Lambat: 4 detik baru lima dari 20 kanal | 4 detik 13 dari 20 kanal, L4 ditemukan. 5 detik 18 kanal |
+| Pilot itu setelah pindai selesai | Tidak diukur | Kembali ke L4, SNR 30 dB |
+
+Kotak yang salah hanya dihitung di bagian gambar yang diam. Sinyal sore hari sekitar 5 dB lebih kuat daripada pagi, jadi selisih kedua kolom tidak seluruhnya berasal dari cara menala. Rekaman pembanding dengan tala lama di sore hari kehilangan 150 potongan sampel, jadi tidak dipakai.
 
 ### Tanpa pemancar
 
@@ -231,7 +236,7 @@ Dua sifat dongle ini diukur dari Wi-Fi yang ada di sekitarnya dan dari derau pen
 
 ## Belum diverifikasi
 
-- HDZero dari udara dengan tala di samping kanal dan pindai yang lebih singkat, dan mode pita lebarnya (720p60, 540p90 dan 1080p30).
+- Mode pita lebar HDZero (720p60, 540p90 dan 1080p30) dari udara. Yang sudah dicoba hanya 540p60.
 - Empat dongle fisik sekaligus, dan beberapa dongle pada satu pengendali USB.
 - Dongle fisik yang dipindahkan aplikasi ini dari USB 2 ke USB 3.
 - Latensi kamera ke layar. Itu perlu alat ukur optik.
