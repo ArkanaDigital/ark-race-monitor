@@ -8,4 +8,7 @@
 /receiver/sumber/
 /receiver/build/
 /receiver/keluaran/
+/goggles/ffmpeg/
+/goggles/keluaran/
+/goggles/target/
 __pycache__/

@@ -8,7 +8,8 @@ use std::{
 
 const HEAD: usize = 64;
 const SLOTS: u64 = 4;
-const SLOT_BYTES: usize = 1440 * 1080 * 4;
+/// Gambar terbesar: 1080p dari goggles DJI, yang tinggi kodenya dibulatkan ke 1088.
+const SLOT_BYTES: usize = 1920 * 1088 * 4;
 const SIZE: usize = HEAD + SLOTS as usize * (HEAD + SLOT_BYTES);
 
 #[repr(C)]

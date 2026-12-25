@@ -63,6 +63,8 @@ fn first() -> View {
         user: User::Free,
         rate: None,
         trouble: None,
+        goggles: false,
+        twglass: false,
     };
     let mut v = View {
         origin: Origin::Demo,

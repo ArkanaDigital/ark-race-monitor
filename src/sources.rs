@@ -21,6 +21,8 @@ pub struct Page {
     asking: bool,
     /// Nomor permintaan terapkan yang ditunggu jawabannya.
     waiting: Option<u32>,
+    /// Slot yang menunggu goggles dari Sinkron.
+    sync: Option<usize>,
 }
 
 impl Default for Page {
@@ -32,6 +34,7 @@ impl Default for Page {
             lend: None,
             asking: false,
             waiting: None,
+            sync: None,
         }
     }
 }
@@ -43,6 +46,9 @@ fn limit(kind: Kind) -> u32 {
 
 /// Ujung alamat MAC, cukup untuk membedakan dongle sejenis tanpa menampilkan seluruhnya.
 fn short(mac: &str) -> String {
+    if mac.contains('.') {
+        return mac.into(); // goggles di jaringan dikenali dari alamat IP-nya
+    }
     format!(
         "…{}",
         mac.chars().skip(12).collect::<String>().to_uppercase()
@@ -60,13 +66,17 @@ fn mine(s: &Slot, a: &AdapterView) -> bool {
     s.receiver.as_ref().is_some_and(same)
 }
 
+fn receiver(a: &AdapterView) -> Receiver {
+    Receiver::at(a.at.clone(), a.mbps, a.mac.clone())
+}
+
 /// Pilot lain yang kanalnya sama atau terlalu dekat.
 fn near(v: &View, i: usize, mhz: u16) -> Option<(usize, u16)> {
     let others = v
         .slots
         .iter()
         .enumerate()
-        .filter(|(j, s)| *j != i && s.setup.receiver.is_some());
+        .filter(|(j, s)| *j != i && s.setup.receiver.is_some() && !s.setup.system.goggles());
     let gaps = others.map(|(j, s)| (j, s.setup.mhz().abs_diff(mhz)));
     gaps.filter(|g| g.1 < 20).min_by_key(|g| g.1)
 }
@@ -112,6 +122,25 @@ impl Page {
         });
     }
 
+    /// Goggles bebas pertama untuk slot yang menekan Sinkron. Yang sudah punya goggles tidak diganti.
+    fn synced(&mut self, v: &View) {
+        let Some(slot) = self.sync else { return };
+        let d = self.drafts.get(&slot).unwrap_or(&v.slots[slot].setup);
+        if slot != self.slot || !d.system.goggles() || d.receiver.is_some() {
+            self.sync = None;
+            return;
+        }
+        let taken = |a: &&AdapterView| self.drafts.values().any(|d| mine(d, a));
+        let mut free = v
+            .adapters
+            .iter()
+            .filter(|a| a.goggles && a.user == User::Free);
+        if let Some(a) = free.find(|a| !taken(a)) {
+            self.sync = None;
+            self.edit(v, |s| s.receiver = Some(receiver(a)));
+        }
+    }
+
     fn apply(&mut self, v: &View, engine: &Engine) {
         if let Some(d) = self
             .drafts
@@ -125,6 +154,7 @@ impl Page {
 
     pub fn show(&mut self, ui: &mut Ui, area: Rect, v: &View, engine: &Engine, wall: &Wall) {
         self.follow(v);
+        self.synced(v);
         let gap = 8.;
         let (left, right) = (
             (area.width() * 0.19).clamp(212., 260.),
@@ -198,7 +228,7 @@ impl Page {
         let (text, ink) = if self.drafts.contains_key(&i) {
             (t("Not applied yet", "Belum diterapkan").to_owned(), AMBER)
         } else {
-            (format!("{}  {what}", shown.channel), DIM)
+            (format!("{}  {what}", shown.label()), DIM)
         };
         put(
             p,
@@ -234,9 +264,13 @@ impl Page {
                             );
                             ui.label(RichText::new(text).color(AMBER));
                         }
-                        self.matrix(ui, v);
-                        ui.add_space(6.);
-                        self.dongles(ui, v, engine);
+                        if self.draft(v).system.goggles() {
+                            self.goggles(ui, v, engine);
+                        } else {
+                            self.matrix(ui, v);
+                            ui.add_space(6.);
+                            self.dongles(ui, v, engine);
+                        }
                     });
                 },
             );
@@ -275,9 +309,25 @@ impl Page {
             }
             ui.add_space(3.);
             caption(ui, t("Video type", "Jenis video"));
-            let kinds = [(System::Analog, "Analog"), (System::Hdzero, "HDZero")];
-            if let Some(system) = segmented(ui, d.system, &kinds) {
+            let kinds = [
+                (System::Analog, "Analog"),
+                (System::Hdzero, "HDZero"),
+                (System::Goggles, "DJI"),
+            ];
+            let goggles = d.system.goggles();
+            let kind = if goggles { System::Goggles } else { d.system };
+            if let Some(system) = segmented(ui, kind, &kinds) {
+                let now = &v.slots[self.slot].setup;
                 self.edit(v, |s| {
+                    if system.goggles() != goggles {
+                        // Dongle dan goggles tidak bisa saling menggantikan.
+                        s.receiver = now.receiver.clone();
+                        if now.system.goggles() != system.goggles() {
+                            s.receiver = None;
+                        }
+                    } else if goggles {
+                        return;
+                    }
                     s.system = system;
                     if system == System::Hdzero && !channels::hdzero(&s.channel) {
                         s.channel = "R1".into();
@@ -311,6 +361,7 @@ impl Page {
                 ("SNR", db(signal.snr_db)),
                 ("Gain", db(signal.gain_db)),
             ];
+            let all = if goggles { &all[..1] } else { &all[..] };
             ui.horizontal(|ui| {
                 for (name, value) in all {
                     ui.vertical(|ui| {
@@ -368,7 +419,9 @@ impl Page {
                 }
                 let res = ui.interact(c, ui.scope_id().with(("kanal", &channel)), Sense::click());
                 let user = v.slots.iter().enumerate().find(|(j, s)| {
-                    *j != self.slot && s.setup.receiver.is_some() && s.setup.mhz() == mhz
+                    let s = &s.setup;
+                    let used = s.receiver.is_some() && !s.system.goggles();
+                    *j != self.slot && used && s.mhz() == mhz
                 });
                 let (on, same) = (d.channel == channel, d.mhz() == mhz);
                 let p = ui.painter();
@@ -444,6 +497,100 @@ impl Page {
         }
     }
 
+    /// Goggles DJI di USB dan di jaringan, dan tampilan mana yang diambil darinya.
+    fn goggles(&mut self, ui: &mut Ui, v: &View, engine: &Engine) {
+        let d = self.draft(v);
+        caption(ui, t("Picture", "Gambar"));
+        let views = [
+            (System::Goggles, t("With OSD", "Dengan OSD")),
+            (System::GogglesCamera, t("Camera only", "Kamera saja")),
+        ];
+        if let Some(to) = segmented(ui, d.system, &views) {
+            self.edit(v, |s| s.system = to);
+        }
+        let chosen = v.adapters.iter().find(|a| a.goggles && mine(&d, a));
+        if d.system == System::GogglesCamera && chosen.is_none_or(|a| !a.twglass) {
+            let text = t(
+                "Camera only needs TWGlass on the goggles. With OSD works on any goggles that share their view over USB.",
+                "Kamera saja memerlukan TWGlass di goggles. Dengan OSD jalan di goggles apa pun yang berbagi gambar lewat USB.",
+            );
+            ui.label(RichText::new(text).color(AMBER));
+        }
+        ui.add_space(6.);
+        ui.horizontal(|ui| {
+            caption(ui, "Goggles");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if v.syncing {
+                    ui.label(RichText::new(t("Searching…", "Mencari…")).color(BLUE_INK));
+                } else if button(ui, Tone::Quiet, t("Sync goggles", "Sinkron goggles"), "")
+                    .on_hover_text(t(
+                        "Find goggles on USB and on this network, and give this pilot the first free one",
+                        "Cari goggles di USB dan di jaringan ini, lalu berikan yang pertama bebas ke pilot ini",
+                    ))
+                    .clicked()
+                {
+                    engine.send(Msg::Sync);
+                    self.sync = Some(self.slot);
+                }
+            });
+        });
+        ui.spacing_mut().item_spacing.y = 3.;
+        let none = t("No goggles", "Tanpa goggles");
+        if dongle(ui, d.receiver.is_none(), true, none, "", DIM, "").clicked() {
+            self.edit(v, |s| s.receiver = None);
+        }
+        if let (Some(r), None) = (&d.receiver, chosen) {
+            let name = &v.slots[self.slot].setup.name;
+            let name = tr!("{name}'s goggles", "Goggles {name}").to_string();
+            let tag = r.mac.as_deref().map(short).unwrap_or_default();
+            let note = t("Not connected", "Tidak tersambung");
+            dongle(ui, true, true, &name, &tag, CORAL, note);
+        }
+        for a in v.adapters.iter().filter(|a| a.goggles) {
+            let other = match a.user {
+                User::Slot(j) if j != self.slot => Some(&v.slots[j].setup.name),
+                _ => None,
+            };
+            let path = match (a.at.bus < 0, a.twglass) {
+                (true, _) => t("network, TWGlass", "jaringan, TWGlass"),
+                (false, true) => "USB, TWGlass",
+                (false, false) => "USB",
+            };
+            let (note, ink) = match (&a.trouble, other) {
+                (Some(why), _) => (why.to_string(), CORAL),
+                (None, Some(name)) => (tr!("used by {name}", "dipakai {name}").to_string(), DIM),
+                _ => (path.into(), DIM),
+            };
+            if dongle(
+                ui,
+                mine(&d, a),
+                other.is_none(),
+                &a.name,
+                &tag(a),
+                ink,
+                &note,
+            )
+            .clicked()
+            {
+                self.edit(v, |s| s.receiver = Some(receiver(a)));
+            }
+        }
+        let text = if v.goggles_missing {
+            t(
+                "The goggles receiver ark-goggles was not found. Run goggles/bangun.sh, or use the app bundle.",
+                "Penerima goggles ark-goggles tidak ditemukan. Jalankan goggles/bangun.sh, atau pakai paket aplikasi.",
+            )
+        } else if !v.adapters.iter().any(|a| a.goggles) {
+            t(
+                "No goggles yet. Connect them over USB and turn on Share Liveview, then press Sync goggles.",
+                "Belum ada goggles. Sambungkan lewat USB dan nyalakan Share Liveview, lalu tekan Sinkron goggles.",
+            )
+        } else {
+            return;
+        };
+        ui.label(RichText::new(text).color(AMBER));
+    }
+
     fn dongles(&mut self, ui: &mut Ui, v: &View, engine: &Engine) {
         let d = self.draft(v);
         ui.horizontal(|ui| {
@@ -477,7 +624,7 @@ impl Page {
         if let Some(r) = d
             .receiver
             .as_ref()
-            .filter(|_| !v.adapters.iter().any(|a| mine(&d, a)))
+            .filter(|_| !v.adapters.iter().any(|a| !a.goggles && mine(&d, a)))
         {
             let name = &v.slots[self.slot].setup.name;
             let name = tr!("{name}'s dongle", "Dongle {name}").to_string();
@@ -485,7 +632,7 @@ impl Page {
             let note = t("Not plugged in", "Tidak terpasang");
             dongle(ui, true, true, &name, &tag, CORAL, note);
         }
-        for a in &v.adapters {
+        for a in v.adapters.iter().filter(|a| !a.goggles) {
             let on = mine(&d, a);
             let other = match a.user {
                 User::Slot(j) if j != self.slot => Some(&v.slots[j].setup.name),
@@ -510,12 +657,10 @@ impl Page {
             let speed = if a.mbps < 5000 { "USB 2" } else { "USB 3" };
             let name = format!("{}  {speed}", a.name);
             if dongle(ui, on, other.is_none(), &name, &tag(a), ink, &note).clicked() {
-                self.edit(v, |s| {
-                    s.receiver = Some(Receiver::at(a.at.clone(), a.mbps, a.mac.clone()))
-                });
+                self.edit(v, |s| s.receiver = Some(receiver(a)));
             }
         }
-        if v.adapters.is_empty() {
+        if v.adapters.iter().all(|a| a.goggles) {
             let text = if v.helper_missing {
                 t(
                     "The receiver helper ark-rx was not found, so USB can't be read.",
@@ -596,8 +741,9 @@ impl Page {
     }
 
     fn start(&mut self, ui: &mut Ui, v: &View, engine: &Engine) {
-        let free = v.adapters.iter().find(|a| a.user == User::Free);
-        let busy = v.adapters.iter().filter_map(|a| {
+        let dongles = || v.adapters.iter().filter(|a| !a.goggles);
+        let free = dongles().find(|a| a.user == User::Free);
+        let busy = dongles().filter_map(|a| {
             if let User::Slot(i) = a.user {
                 Some(i)
             } else {
@@ -795,7 +941,8 @@ impl Page {
         let user = v
             .slots
             .iter()
-            .position(|s| s.setup.receiver.is_some() && s.setup.mhz() == h.mhz);
+            .map(|s| &s.setup)
+            .position(|s| s.receiver.is_some() && !s.system.goggles() && s.mhz() == h.mhz);
         if let Some(i) = user {
             number(
                 p,
@@ -906,7 +1053,7 @@ fn dongle(
 /// Pengendali USB, jumlah dongle yang mengalir, dan jumlah lajunya.
 fn loads(v: &View) -> Vec<(i32, usize, f32)> {
     let mut all: Vec<(i32, usize, f32)> = Vec::new();
-    for a in &v.adapters {
+    for a in v.adapters.iter().filter(|a| a.at.bus >= 0) {
         let k = all.iter().position(|b| b.0 == a.at.bus).unwrap_or_else(|| {
             all.push((a.at.bus, 0, 0.));
             all.len() - 1
@@ -1015,6 +1162,30 @@ mod tests {
         v.slots[0].setup.receiver = own(2);
         page.follow(&v);
         assert_eq!(page.draft(&v).receiver, own(2));
+    }
+
+    #[test]
+    fn sinkron_memberi_goggles_bebas_pertama() {
+        let mut v = (*demo()).clone();
+        for a in &mut v.adapters {
+            a.goggles = true;
+            a.user = User::Free;
+        }
+        v.adapters[0].user = User::Slot(5);
+        let mut page = Page::default();
+        for (slot, bus) in [(0, 1), (1, 2)] {
+            page.slot = slot;
+            page.edit(&v, |s| (s.system, s.receiver) = (System::Goggles, None));
+            page.sync = Some(slot);
+            page.synced(&v);
+            let r = page.draft(&v).receiver.unwrap();
+            assert_eq!(r, receiver(&v.adapters[bus]), "yang terpakai dilewati");
+        }
+        page.sync = Some(1);
+        page.synced(&v);
+        let kept = page.draft(&v).receiver.unwrap();
+        assert_eq!(kept, receiver(&v.adapters[2]), "pilihan lama tidak diganti");
+        assert_eq!(page.sync, None);
     }
 
     #[test]

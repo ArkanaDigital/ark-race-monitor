@@ -1,10 +1,10 @@
 //! Dinding video: satu ubin per pilot, satu pilot layar penuh, dan tampilan bersih untuk penonton.
 //! Tulisan selalu di luar gambar, jadi OSD dari drone tidak pernah tertutup.
 use crate::{
-    engine::{Link, State, User, View},
+    engine::{AdapterView, Link, State, User, View},
     lang::{Text, t},
     look::*,
-    profile::{Aspect, SLOTS, System},
+    profile::{Aspect, SLOTS, Slot, System},
     scene, shm,
     stats::STAGES,
     tr,
@@ -53,12 +53,31 @@ fn ago(seconds: f64) -> Text {
     }
 }
 
+/// Frekuensinya, atau tampilan yang diambil dari goggles.
+fn place(s: &Slot) -> String {
+    match s.system {
+        System::Goggles => t("DJI goggles", "Goggles DJI").into(),
+        System::GogglesCamera => t("DJI camera only", "Kamera DJI saja").into(),
+        _ => format!("{}, {} MHz", s.channel, s.mhz()),
+    }
+}
+fn tuned(s: &Slot) -> String {
+    match s.system.goggles() {
+        true => place(s),
+        false => format!("{} MHz", s.mhz()),
+    }
+}
+
 /// Apa yang terjadi dan apa yang bisa dilakukan operator.
 fn explain(v: &View, i: usize, state: State, now: f64) -> Text {
     let slot = &v.slots[i];
-    let (name, short) = (&slot.setup.name, &slot.setup.channel);
-    let channel = format!("{short}, {} MHz", slot.setup.mhz());
+    let (name, short) = (&slot.setup.name, slot.setup.label());
+    let channel = place(&slot.setup);
+    let goggles = slot.setup.system.goggles();
     match (&slot.link, state) {
+        (Link::Live(l), State::Searching | State::Lost) if l.signal.why.is_some() => {
+            l.signal.why.clone().unwrap_or_default()
+        }
         (_, State::Empty) => tr!(
             "Click to choose a dongle and channel.",
             "Klik untuk memilih dongle dan kanal."
@@ -75,6 +94,10 @@ fn explain(v: &View, i: usize, state: State, now: f64) -> Text {
             "The dongle sends no data. Check its cable and USB hub.",
             "Dongle tidak mengirim data. Periksa kabel dan hub USB-nya."
         ),
+        (_, State::Searching) if goggles => tr!(
+            "Waiting for the goggles' picture.",
+            "Menunggu gambar dari goggles."
+        ),
         (_, State::Searching) => {
             tr!(
                 "No picture yet on {channel}.",
@@ -88,13 +111,22 @@ fn explain(v: &View, i: usize, state: State, now: f64) -> Text {
                 "Gambar terakhir {age} lalu di {channel}."
             )
         }
+        (_, State::Unplugged) if goggles => tr!(
+            "Connect {name}'s goggles again. Over the network, press Sync goggles in Video sources.",
+            "Sambungkan lagi goggles {name}. Kalau lewat jaringan, tekan Sinkron goggles di Sumber video."
+        ),
+        (_, State::Remap) if goggles => tr!(
+            "These are not {name}'s goggles. Choose them in Video sources.",
+            "Goggles yang tersambung bukan milik {name}. Pilih goggles di Sumber video."
+        ),
         (_, State::Unplugged) => {
             let mac = slot.setup.receiver.as_ref().and_then(|r| r.mac.as_ref());
             let port = match mac {
                 Some(_) => t("any port", "mana pun"),
                 None => t("the same port", "yang sama"),
             };
-            let spare = v.adapters.iter().any(|a| a.user == User::Free);
+            let free = |a: &AdapterView| a.user == User::Free && !a.goggles;
+            let spare = v.adapters.iter().any(free);
             let or = match spare {
                 true => t(
                     ", or choose another one in Video sources",
@@ -161,7 +193,7 @@ pub fn aspect(v: &View, i: usize) -> f32 {
     let wide = match (slot.setup.aspect, seen) {
         (Aspect::Wide, _) | (Aspect::Auto, 169) => true,
         (Aspect::Standard, _) | (Aspect::Auto, 43) => false,
-        _ => slot.setup.system == System::Hdzero,
+        _ => slot.setup.system != System::Analog,
     };
     if wide { 16. / 9. } else { 4. / 3. }
 }
@@ -275,9 +307,11 @@ impl Plate<'_> {
             number,
         );
         if !self.audience {
-            let channel =
-                self.p
-                    .layout_no_wrap(self.setup().channel.clone(), semi((17. * s).round()), ARENA);
+            let channel = self.p.layout_no_wrap(
+                self.setup().label().to_owned(),
+                semi((17. * s).round()),
+                ARENA,
+            );
             put(
                 self.p,
                 r.right_center() - vec2(10. * s, 0.),
@@ -287,7 +321,7 @@ impl Plate<'_> {
         }
     }
 
-    fn setup(&self) -> &crate::profile::Slot {
+    fn setup(&self) -> &Slot {
         &self.v.slots[self.i].setup
     }
 
@@ -302,8 +336,10 @@ impl Plate<'_> {
         let mut all = vec![
             signal.format,
             format!("{} fps", show(self.fps.map(|f| f.round() as i32))),
-            format!("SNR {} dB", show(signal.snr_db)),
         ];
+        if !self.setup().system.goggles() {
+            all.push(format!("SNR {} dB", show(signal.snr_db)));
+        }
         all.retain(|t| !t.is_empty());
         all
     }
@@ -334,13 +370,7 @@ impl Plate<'_> {
         if self.audience {
             return r.with_min_y(end);
         }
-        let mhz = line(
-            p,
-            format!("{} MHz", self.setup().mhz()),
-            mono(12.5 * s),
-            DIM,
-            r.width(),
-        );
+        let mhz = line(p, tuned(self.setup()), mono(12.5 * s), DIM, r.width());
         end = put(p, pos2(r.left(), end + 3. * s), Align2::LEFT_TOP, mhz).bottom();
         let mut y = r.bottom();
         let size = (11. * s).max(10.);
@@ -409,11 +439,7 @@ impl Plate<'_> {
             right - left,
         );
         left = put(p, pos2(left, y), Align2::LEFT_CENTER, name).right() + 12. * s;
-        let mhz = p.layout_no_wrap(
-            format!("{} MHz", self.setup().mhz()),
-            mono((12.5 * s).max(10.)),
-            DIM,
-        );
+        let mhz = p.layout_no_wrap(tuned(self.setup()), mono((12.5 * s).max(10.)), DIM);
         if !self.audience && left + mhz.size().x < right {
             left = put(p, pos2(left, y + 1.), Align2::LEFT_CENTER, mhz).right() + 16. * s;
         }

@@ -84,7 +84,12 @@ impl App {
         if demo {
             demo::start(wake.clone())
         } else {
-            Engine::live(engine::helper(), profile::path(), wake.clone())
+            Engine::live(
+                engine::helper(),
+                engine::goggles_helper(),
+                profile::path(),
+                wake.clone(),
+            )
         }
     }
 

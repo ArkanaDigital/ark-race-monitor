@@ -29,7 +29,7 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 const OPEN_LIMIT: Duration = Duration::from_secs(20);
 /// Dongle bebas segera dilepas. Selama terbuka ia tetap mengalir 160 MB/s di pengendali yang dipakai sumber lain.
 const IDLE_LIMIT: Duration = Duration::from_secs(3);
-const BANK_BYTES: f64 = 65536.;
+const BANK_BYTES: u64 = 65536;
 
 // ---------------------------------------------------------------- yang dibaca tampilan
 
@@ -47,6 +47,10 @@ pub enum Origin {
 pub struct View {
     pub origin: Origin,
     pub helper_missing: bool,
+    /// Penerima goggles DJI tidak ditemukan. Dongle tetap bisa dipakai.
+    pub goggles_missing: bool,
+    /// Sedang mencari goggles di jaringan.
+    pub syncing: bool,
     pub adapters: Vec<AdapterView>,
     pub slots: Vec<SlotView>,
     pub side: u8,
@@ -72,6 +76,8 @@ pub struct AdapterView {
     /// Laju nyata dari USB, MB/s. None selama tidak mengalir.
     pub rate: Option<f32>,
     pub trouble: Option<Text>,
+    pub goggles: bool,
+    pub twglass: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -124,6 +130,8 @@ pub struct Signal {
     pub unsupported: Option<String>,
     /// HDZero terlalu kuat untuk dongle walau penguatannya sudah terendah. Gambarnya rusak.
     pub strong: bool,
+    /// Mengapa goggles belum mengirim gambar.
+    pub why: Option<Text>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -185,6 +193,8 @@ pub enum Msg {
     StopScan,
     ForgetScan,
     Detect,
+    /// Cari goggles DJI, juga di jaringan.
+    Sync,
     Side(u8),
     Language(Lang),
     /// Lepaskan semua dongle dan akhiri pengawasnya.
@@ -194,9 +204,11 @@ pub enum Msg {
     #[doc(hidden)]
     Gone(u64, Option<i32>),
     #[doc(hidden)]
-    Adapters(Vec<Adapter>),
+    Adapters(Source, Vec<Adapter>),
     #[doc(hidden)]
-    ListerGone,
+    ListerGone(Source),
+    #[doc(hidden)]
+    Synced,
 }
 
 /// Gambar satu proses pembantu, dipakai bersama oleh utas pembaca dan tampilan.
@@ -285,11 +297,24 @@ pub struct Adapter {
     pub at: Port,
     pub name: String,
     pub mbps: u32,
+    #[serde(skip)]
+    goggles: bool,
+    #[serde(default)]
+    twglass: bool,
+}
+
+/// Program yang mendaftar dan membuka perangkatnya: ark-rx untuk dongle, ark-goggles untuk goggles DJI.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Source {
+    Dongle,
+    Goggles,
 }
 
 #[derive(Deserialize)]
-struct AdapterList {
-    adapters: Vec<Adapter>,
+#[serde(untagged)]
+enum Listed {
+    Adapters { adapters: Vec<Adapter> },
+    Synced { dicari: bool },
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -307,12 +332,49 @@ pub struct Said {
     radio: Radio,
     hdz: Hdz,
     hdz_scan: Option<HdzScan>,
+    goggles: Option<Goggles>,
 }
 impl Said {
     /// Potongan sinyal yang hilang karena komputernya terlambat, di mana pun itu terjadi.
     fn lost(&self) -> u64 {
         let r = &self.radio;
-        r.usb_dropped + r.dropped + r.decode_dropped + self.hdz.lost
+        let goggles = self.goggles.as_ref().map_or(0, |g| g.lost);
+        r.usb_dropped + r.dropped + r.decode_dropped + self.hdz.lost + goggles
+    }
+    /// Bita yang sudah masuk dari USB atau jaringan.
+    fn bytes(&self) -> u64 {
+        let raw = self.radio.banks * BANK_BYTES;
+        self.goggles.as_ref().map_or(raw, |g| g.bytes)
+    }
+}
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Goggles {
+    state: String,
+    why: String,
+    height: u32,
+    bytes: u64,
+    lost: u64,
+}
+impl Goggles {
+    fn why(&self) -> Option<Text> {
+        let why = &self.why;
+        Some(match self.state.as_str() {
+            "tutup" => tr!(
+                "The goggles are connected but not sharing. Turn on Share Liveview in their menu.",
+                "Goggles tersambung, tetapi belum berbagi gambar. Nyalakan Share Liveview di menunya."
+            ),
+            "diam" => tr!(
+                "The goggles are connected but send no video. Check that the drone is on.",
+                "Goggles tersambung, tetapi belum mengirim video. Pastikan dronenya menyala."
+            ),
+            "tanpa_kamera" => tr!(
+                "Camera only needs TWGlass on the goggles. Choose the view with OSD.",
+                "Kamera saja memerlukan TWGlass di goggles. Pilih tampilan dengan OSD."
+            ),
+            "ulang" | "ukuran" => tr!("{why}", "{why}"),
+            _ => return None,
+        })
     }
 }
 #[derive(Deserialize, Default, Clone)]
@@ -422,6 +484,7 @@ fn resolve(
         open.retain(|&i| {
             let r = slots[i].receiver.as_ref().unwrap();
             let fits = |a: &&Adapter| match step {
+                _ if a.goggles != slots[i].system.goggles() => false,
                 0 => r.mac.is_some() && mac_at(&a.at) == r.mac.as_ref(),
                 1 => r.ports().any(|p| *p == a.at) && r.same(known.get(&a.at), [&a.at]),
                 _ => r.mac.is_some() && !known.contains_key(&a.at),
@@ -448,7 +511,10 @@ fn resolve(
             );
             r.mac.is_none() || here || twin
         };
-        let spare = attached.iter().filter(|a| !taken.contains(&a.at));
+        let kind = slots[i].system.goggles();
+        let spare = attached
+            .iter()
+            .filter(|a| a.goggles == kind && !taken.contains(&a.at));
         out[i] = match spare.into_iter().any(doubt) {
             true => Place::Remap,
             false => Place::Unplugged,
@@ -500,6 +566,7 @@ impl Station {
         let fd = feed.ring.fd();
         let switch = boss.adapters.iter().any(|a| a.at == *port && a.mbps < 5000)
             && !boss.tried.contains(port);
+        let goggles = boss.goggles_at(port);
         let mut c = Command::new(helper);
         c.args([
             "jalan",
@@ -510,8 +577,10 @@ impl Station {
             "--gambar",
             &fd.to_string(),
         ]);
-        c.args(["--usb3", if switch { "paksa" } else { "jangan" }]);
-        if let Some(font) = &boss.font {
+        if !goggles {
+            c.args(["--usb3", if switch { "paksa" } else { "jangan" }]);
+        }
+        if let Some(font) = boss.font.as_ref().filter(|_| !goggles) {
             c.arg("--font").arg(font);
         }
         c.stdin(Stdio::piped())
@@ -580,6 +649,8 @@ impl Station {
             Job::Idle => format!("diam {tag}\n"),
             Job::Watch(System::Analog, mhz) => format!("analog {mhz} {tag}\n"),
             Job::Watch(System::Hdzero, mhz) => format!("hdzero {mhz} {tag}\n"),
+            Job::Watch(System::Goggles, _) => format!("layar {tag}\n"),
+            Job::Watch(System::GogglesCamera, _) => format!("kamera {tag}\n"),
             Job::Scan(Kind::Analog, _) => format!("pindai analog {tag}\n"),
             Job::Scan(Kind::Low, _) => format!("pindai rendah {tag}\n"),
             Job::Scan(Kind::Hdzero, _) => format!("pindai hdzero {tag}\n"),
@@ -622,6 +693,18 @@ impl Station {
             restarts: r.restarts,
             ..Signal::default()
         };
+        if let Some(g) = &self.said.goggles {
+            let locked = now && g.state == "gambar";
+            return Signal {
+                locked,
+                format: match g.height {
+                    n if locked => format!("{n}p"),
+                    _ => String::new(),
+                },
+                why: g.why().filter(|_| now),
+                ..flowing
+            };
+        }
         match self.job {
             Job::Watch(System::Hdzero, _) => Signal {
                 locked: now && h.locked,
@@ -670,17 +753,21 @@ fn log_file(port: &Port) -> io::Result<fs::File> {
     fs::File::create(path)
 }
 
-/// Pembantu penerima: ARK_RX, lalu di samping aplikasi, lalu hasil receiver/bangun.sh saat pengembangan.
-pub fn helper() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("ARK_RX") {
+/// Pembantu penerima: dari variabelnya, lalu di samping aplikasi, lalu hasil bangun.sh-nya saat pengembangan.
+fn find_helper(variable: &str, built: &str) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(variable) {
         return Some(PathBuf::from(p)).filter(|p| p.is_file());
     }
-    let beside = std::env::current_exe().ok()?.with_file_name("ark-rx");
-    let built = PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/receiver/keluaran/ark-rx"
-    ));
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join(built);
+    let beside = std::env::current_exe().ok()?;
+    let beside = beside.with_file_name(built.file_name()?);
     [beside, built].into_iter().find(|p| p.is_file())
+}
+pub fn helper() -> Option<PathBuf> {
+    find_helper("ARK_RX", "receiver/keluaran/ark-rx")
+}
+pub fn goggles_helper() -> Option<PathBuf> {
+    find_helper("ARK_GOGGLES", "goggles/keluaran/ark-goggles")
 }
 
 /// Huruf OSD HDZero, di samping pembantunya atau di Resources aplikasi.
@@ -706,6 +793,13 @@ struct Scan {
     since: Instant,
 }
 
+/// Menutup stdin-nya mengakhiri proses itu.
+struct Lister {
+    running: Option<(Arc<Mutex<Child>>, Option<ChildStdin>)>,
+    again: Instant,
+    last: Vec<Adapter>,
+}
+
 struct Trial {
     slot: usize,
     to: Slot,
@@ -715,6 +809,7 @@ struct Trial {
 
 struct Boss {
     helper: Option<PathBuf>,
+    goggles: Option<PathBuf>,
     font: Option<PathBuf>,
     path: PathBuf,
     wake: Wake,
@@ -722,9 +817,9 @@ struct Boss {
     out: Arc<Mutex<Arc<View>>>,
     profile: Profile,
     note: Option<Text>,
-    /// Menutup stdin-nya mengakhiri proses itu.
-    lister: Option<(Arc<Mutex<Child>>, Option<ChildStdin>)>,
-    lister_again: Instant,
+    /// Pendaftar dongle dan pendaftar goggles, masing-masing dengan daftar terakhirnya.
+    listers: [Lister; 2],
+    syncing: bool,
     adapters: Vec<Adapter>,
     known: HashMap<Port, String>,
     /// Port yang dongle-nya sudah pernah diminta pindah ke USB 3 sejak dicolok.
@@ -743,21 +838,31 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn live(helper: Option<PathBuf>, path: PathBuf, wake: Wake) -> Self {
+    pub fn live(
+        helper: Option<PathBuf>,
+        goggles: Option<PathBuf>,
+        path: PathBuf,
+        wake: Wake,
+    ) -> Self {
         let (profile, note) = Profile::load(&path);
         let (tx, rx) = mpsc::channel();
         let view = Arc::new(Mutex::new(Arc::new(View::default())));
         let mut boss = Boss {
             font: helper.as_deref().and_then(font),
             helper,
+            goggles,
             path,
             wake,
             tx: tx.clone(),
             out: view.clone(),
             profile,
             note,
-            lister: None,
-            lister_again: Instant::now(),
+            listers: [(); 2].map(|()| Lister {
+                running: None,
+                again: Instant::now(),
+                last: Vec::new(),
+            }),
+            syncing: false,
             adapters: Vec::new(),
             known: HashMap::new(),
             tried: HashSet::new(),
@@ -812,8 +917,16 @@ impl Drop for Engine {
 impl Boss {
     fn hear(&mut self, m: Msg) {
         match m {
-            Msg::Adapters(list) => self.attached(list),
-            Msg::ListerGone => self.lister = None,
+            Msg::Adapters(from, list) => {
+                self.listers[from as usize].last = list;
+                let all = self.listers.iter().flat_map(|l| &l.last);
+                self.attached(all.cloned().collect());
+            }
+            Msg::ListerGone(from) => {
+                self.listers[from as usize].running = None;
+                self.syncing &= from != Source::Goggles;
+            }
+            Msg::Synced => self.syncing = false,
             Msg::Said(id, said) => self.said(id, *said),
             Msg::Gone(id, code) => self.gone(id, code),
             Msg::Apply(i, to) => self.apply(i, to),
@@ -825,10 +938,17 @@ impl Boss {
             }
             Msg::Detect => {
                 self.failed.clear();
-                self.lister_again = Instant::now();
-                if let Some((l, _)) = &self.lister {
+                let l = &mut self.listers[Source::Dongle as usize];
+                l.again = Instant::now();
+                if let Some((l, _)) = &l.running {
                     let _ = l.lock().map(|mut c| c.kill());
                 }
+            }
+            Msg::Sync => {
+                self.failed.clear();
+                let l = &mut self.listers[Source::Goggles as usize];
+                let input = l.running.as_mut().and_then(|l| l.1.as_mut());
+                self.syncing = input.is_some_and(|i| i.write_all(b"cari\n").is_ok());
             }
             Msg::Quit => {}
             Msg::Side(side) => {
@@ -861,6 +981,10 @@ impl Boss {
         self.stations.values().find(|s| s.port == *port)
     }
 
+    fn goggles_at(&self, port: &Port) -> bool {
+        self.adapters.iter().any(|a| a.goggles && a.at == *port)
+    }
+
     fn switching(&self) -> bool {
         self.stations.values().any(|s| s.stage == Stage::Usb3)
     }
@@ -876,10 +1000,11 @@ impl Boss {
         self.failed.retain(|p, _| here.contains(p));
         let scanned = self.scan.as_ref().filter(|s| s.view.active());
         if scanned.is_some_and(|s| !here.contains(&s.view.port)) {
-            self.end_scan(Phase::Failed(left_usb()));
+            self.end_scan(Phase::Failed(left_usb(false)));
         }
         if self.trial.as_ref().is_some_and(|t| !here.contains(&t.port)) {
-            self.end_trial(Err(left_usb()));
+            let goggles = self.trial.as_ref().is_some_and(|t| t.to.system.goggles());
+            self.end_trial(Err(left_usb(goggles)));
         }
     }
 
@@ -917,13 +1042,13 @@ impl Boss {
         if said.job.is_none() {
             return;
         }
-        let banks = said.radio.banks;
-        if banks < s.rate_from.1 || s.rate_from.0 == 0. {
-            s.rate_from = (said.t, banks);
+        let bytes = said.bytes();
+        if bytes < s.rate_from.1 || s.rate_from.0 == 0. {
+            s.rate_from = (said.t, bytes);
         } else if said.t - s.rate_from.0 >= 0.95 {
-            let mb = (banks - s.rate_from.1) as f64 * BANK_BYTES / (said.t - s.rate_from.0) / 1e6;
+            let mb = (bytes - s.rate_from.1) as f64 / (said.t - s.rate_from.0) / 1e6;
             s.rate = Some(mb.round() as f32);
-            s.rate_from = (said.t, banks);
+            s.rate_from = (said.t, bytes);
         }
         s.stage = Stage::Ready;
         s.said = said;
@@ -997,8 +1122,21 @@ impl Boss {
             return;
         }
         let (kind, detail) = s.fatal.unwrap_or_default();
+        let goggles = matches!(s.job, Job::Watch(system, _) if system.goggles());
         let why = match kind.as_str() {
-            "hilang" | "lepas" => left_usb(),
+            "hilang" | "lepas" => left_usb(goggles),
+            "sibuk" if goggles => tr!(
+                "Another app is using the goggles",
+                "Goggles dipakai aplikasi lain"
+            ),
+            "izin" if goggles => tr!(
+                "macOS denied access to the goggles",
+                "macOS menolak akses ke goggles"
+            ),
+            "gagal" if goggles => tr!(
+                "The goggles failed to open: {detail}",
+                "Goggles gagal dibuka: {detail}"
+            ),
             "usb2" => tr!(
                 "The dongle runs at USB 2, too slow for video. Move it to a USB 3 port",
                 "Dongle berjalan di USB 2, terlalu lambat untuk video. Pindahkan ke port USB 3"
@@ -1069,7 +1207,10 @@ impl Boss {
         // Di jalur yang tercatat bisa jadi kini ada dongle lain. Yang itu tidak ikut terambil.
         let port = r
             .ports()
-            .find(|p| self.adapters.iter().any(|a| a.at == **p) && r.same(self.known.get(p), [*p]))
+            .find(|p| {
+                let here = |a: &Adapter| a.at == **p && a.goggles == to.system.goggles();
+                self.adapters.iter().any(here) && r.same(self.known.get(p), [*p])
+            })
             .cloned();
         if let Some(mac) = port.as_ref().and_then(|p| self.known.get(p)) {
             r.mac = Some(mac.clone());
@@ -1095,10 +1236,17 @@ impl Boss {
             return self.commit(i, to);
         }
         let Some(port) = port else {
-            let why = tr!(
-                "That dongle is not plugged in.",
-                "Dongle itu tidak terpasang."
-            );
+            let why = if to.system.goggles() {
+                tr!(
+                    "Those goggles are not connected.",
+                    "Goggles itu tidak tersambung."
+                )
+            } else {
+                tr!(
+                    "That dongle is not plugged in.",
+                    "Dongle itu tidak terpasang."
+                )
+            };
             return self.end_apply(i, Err(why));
         };
         if places[i] == Place::At(port.clone()) {
@@ -1154,13 +1302,18 @@ impl Boss {
         let (Some(t), Some(s)) = (&mut self.trial, self.stations.get(&id)) else {
             return;
         };
-        if t.port != s.port || !s.current() || s.job == Job::Idle || s.said.radio.banks == 0 {
+        // Goggles yang belum berbagi gambar tetap boleh dipasang. Alasannya tampil di ubinnya.
+        let ready = match &s.said.goggles {
+            Some(g) => g.state != "buka",
+            None => s.said.radio.banks > 0,
+        };
+        if t.port != s.port || !s.current() || s.job == Job::Idle || !ready {
             return;
         }
         let (slot, port, mac) = (t.slot, s.port.clone(), self.known.get(&s.port).cloned());
         if let Some(r) = &mut t.to.receiver {
             r.mac = mac.clone();
-            r.moved(port, 5000);
+            r.moved(port, if s.said.goggles.is_some() { 0 } else { 5000 });
         }
         // MAC-nya baru terbaca sekarang, jadi baru sekarang ketahuan bila dongle ini milik slot lain.
         let owner = self.profile.slots.iter().enumerate().find(|(j, s)| {
@@ -1189,7 +1342,8 @@ impl Boss {
                 _ => None,
             },
             None => {
-                let mut free: Vec<_> = self.adapters.iter().filter(|a| !busy(&a.at)).collect();
+                let dongles = self.adapters.iter().filter(|a| !a.goggles);
+                let mut free: Vec<_> = dongles.filter(|a| !busy(&a.at)).collect();
                 // Yang sudah terbuka lebih dulu, lalu yang di USB 3.
                 free.sort_by_key(|a| (self.at(&a.at).is_none(), a.mbps < 5000));
                 free.first().map(|a| a.at.clone())
@@ -1264,9 +1418,12 @@ impl Boss {
 
     fn step(&mut self) {
         let now = Instant::now();
-        if self.lister.is_none() && now >= self.lister_again {
-            self.lister_again = now + Duration::from_secs(1);
-            self.list_adapters();
+        for from in [Source::Dongle, Source::Goggles] {
+            let l = &mut self.listers[from as usize];
+            if l.running.is_none() && now >= l.again {
+                l.again = now + Duration::from_secs(1);
+                self.list_adapters(from);
+            }
         }
         if let Some(s) = &self.scan
             && s.view.active()
@@ -1289,8 +1446,8 @@ impl Boss {
             .is_some_and(|t| t.since.elapsed() > OPEN_LIMIT)
         {
             self.end_trial(Err(tr!(
-                "The new dongle was not ready within 20 seconds",
-                "Dongle baru tidak siap dalam 20 detik"
+                "The new receiver was not ready within 20 seconds",
+                "Penerima baru tidak siap dalam 20 detik"
             )));
         }
         self.reconcile(now);
@@ -1319,7 +1476,7 @@ impl Boss {
         for s in self.stations.values_mut() {
             let present = self.adapters.iter().any(|a| a.at == s.port);
             let hung = now - s.last_line
-                > if s.stage == Stage::Ready {
+                > if s.stage == Stage::Ready && s.said.goggles.is_none() {
                     Duration::from_secs(4)
                 } else {
                     OPEN_LIMIT
@@ -1342,10 +1499,11 @@ impl Boss {
                 s.assign(job, self.serial);
             }
         }
-        let Some(helper) = self.helper.clone() else {
-            return;
-        };
         for port in want.keys() {
+            let goggles = self.goggles_at(port);
+            let Some(helper) = (if goggles { &self.goggles } else { &self.helper }).clone() else {
+                continue;
+            };
             let waiting = self.failed.get(port).is_some_and(|f| now < f.until);
             let present = self.adapters.iter().any(|a| a.at == *port);
             if waiting || !present || self.at(port).is_some() {
@@ -1376,8 +1534,12 @@ impl Boss {
     }
 
     /// Daftar dongle datang dari proses sendiri yang tidak pernah membuka perangkatnya.
-    fn list_adapters(&mut self) {
-        let Some(helper) = &self.helper else { return };
+    fn list_adapters(&mut self, from: Source) {
+        let helper = match from {
+            Source::Dongle => &self.helper,
+            Source::Goggles => &self.goggles,
+        };
+        let Some(helper) = helper else { return };
         let spawned = Command::new(helper)
             .arg("pantau")
             .stdin(Stdio::piped())
@@ -1388,16 +1550,24 @@ impl Boss {
             return;
         };
         let child = Arc::new(Mutex::new(child));
-        self.lister = Some((child.clone(), stdin));
+        self.listers[from as usize].running = Some((child.clone(), stdin));
         let tx = self.tx.clone();
         thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if let Ok(l) = serde_json::from_str::<AdapterList>(&line) {
-                    let _ = tx.send(Msg::Adapters(l.adapters));
-                }
+                let said = match serde_json::from_str(&line) {
+                    Ok(Listed::Adapters { mut adapters }) => {
+                        for a in &mut adapters {
+                            a.goggles = from == Source::Goggles;
+                        }
+                        Msg::Adapters(from, adapters)
+                    }
+                    Ok(Listed::Synced { dicari: true }) => Msg::Synced,
+                    _ => continue,
+                };
+                let _ = tx.send(said);
             }
             let _ = child.lock().map(|mut c| c.wait());
-            let _ = tx.send(Msg::ListerGone);
+            let _ = tx.send(Msg::ListerGone(from));
         });
     }
 
@@ -1419,7 +1589,10 @@ impl Boss {
                 return Link::Borrowed;
             }
             let watching = Job::Watch(self.profile.slots[i].system, self.profile.slots[i].mhz());
-            let opening = Link::Opening(t("Opening dongle", "Membuka dongle"));
+            let opening = Link::Opening(match self.goggles_at(port) {
+                true => t("Opening goggles", "Membuka goggles"),
+                false => t("Opening dongle", "Membuka dongle"),
+            });
             match self.at(port) {
                 Some(s) if s.closing.is_some() => {
                     Link::Opening(t("Reconnecting", "Menyambung ulang"))
@@ -1458,6 +1631,8 @@ impl Boss {
             },
             rate: self.at(&a.at).and_then(|s| s.rate),
             trouble: self.failed.get(&a.at).map(|f| f.why.clone()),
+            goggles: a.goggles,
+            twglass: a.twglass,
         };
         let simulated = self
             .helper
@@ -1470,6 +1645,8 @@ impl Boss {
                 Origin::Live
             },
             helper_missing: self.helper.is_none(),
+            goggles_missing: self.goggles.is_none(),
+            syncing: self.syncing,
             adapters: self.adapters.iter().map(adapter).collect(),
             slots,
             side: self.profile.side,
@@ -1494,8 +1671,11 @@ fn used_by(name: &str) -> Text {
     )
 }
 
-fn left_usb() -> Text {
-    tr!("The dongle left USB", "Dongle lepas dari USB")
+fn left_usb(goggles: bool) -> Text {
+    match goggles {
+        true => tr!("The goggles were disconnected", "Goggles terputus"),
+        false => tr!("The dongle left USB", "Dongle lepas dari USB"),
+    }
 }
 
 fn whole(v: f64) -> Option<i32> {
@@ -1570,6 +1750,8 @@ mod tests {
             at: port(n),
             name: "uji".into(),
             mbps: 5000,
+            goggles: false,
+            twglass: false,
         }
     }
     fn slot(mac: Option<&str>, n: Option<i32>) -> Slot {
@@ -1630,6 +1812,21 @@ mod tests {
         let slots = [slot(None, Some(1))];
         assert_eq!(places(&slots, &[1], &[]), [at(1)]);
         assert_eq!(places(&slots, &[3], &[]), [Place::Remap]);
+    }
+
+    #[test]
+    fn goggles_dan_dongle_tidak_saling_menggantikan() {
+        let goggles = |n| Adapter {
+            goggles: true,
+            ..adapter(n)
+        };
+        let mut slots = [slot(Some("a"), Some(1)), slot(Some("g"), Some(2))];
+        slots[1].system = System::Goggles;
+        let got = |all: &[Adapter]| resolve(&slots, all, &HashMap::new(), &HashMap::new());
+        // Yang belum dikenal dibuka untuk memastikan, tetapi hanya yang sejenis.
+        assert_eq!(got(&[goggles(7)]), [Place::Unplugged, at(7)]);
+        assert_eq!(got(&[adapter(7)]), [at(7), Place::Unplugged]);
+        assert_eq!(got(&[goggles(1), adapter(2)]), [at(2), at(1)]);
     }
 
     #[test]
@@ -1759,7 +1956,7 @@ mod tests {
             fs::set_permissions(&run, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             fs::write(&stage, scene).unwrap();
             Some(Self {
-                engine: Engine::live(Some(run), profile.clone(), Arc::new(|| {})),
+                engine: Engine::live(Some(run), None, profile.clone(), Arc::new(|| {})),
                 scene: stage,
                 profile,
             })

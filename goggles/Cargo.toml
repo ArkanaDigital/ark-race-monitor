@@ -1,0 +1,18 @@
+[package]
+name = "ark-goggles"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Receives the live view of one DJI goggles over USB or the network"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+libc = "0.2"
+rusb = { version = "0.9.4", features = ["vendored"] }
+serde_json = "1"
+
+[build-dependencies]
+cc = "1"

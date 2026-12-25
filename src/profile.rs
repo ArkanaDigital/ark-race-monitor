@@ -19,6 +19,15 @@ pub enum System {
     #[default]
     Analog,
     Hdzero,
+    /// Gambar dari goggles DJI lewat kabel atau jaringan, dengan OSD-nya.
+    Goggles,
+    /// Gambar kamera saja, tanpa OSD. Hanya dari goggles yang memakai TWGlass.
+    GogglesCamera,
+}
+impl System {
+    pub fn goggles(self) -> bool {
+        matches!(self, System::Goggles | System::GogglesCamera)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -97,6 +106,14 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// Kanalnya, atau "DJI": goggles mengatur kanalnya sendiri.
+    pub fn label(&self) -> &str {
+        if self.system.goggles() {
+            "DJI"
+        } else {
+            &self.channel
+        }
+    }
     pub fn mhz(&self) -> u16 {
         channels::mhz(&self.channel).unwrap_or(channels::BANDS[0].2[0])
     }
