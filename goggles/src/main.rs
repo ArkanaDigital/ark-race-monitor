@@ -7,10 +7,12 @@ mod video;
 use serde_json::json;
 use std::{
     collections::BTreeSet,
+    ffi::{OsStr, OsString},
     hash::{BuildHasher, Hasher, RandomState},
     io::{self, BufRead, Write},
     net::{SocketAddr, SocketAddrV4},
-    process::ExitCode,
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, Stdio},
     sync::{
         Arc,
         mpsc::{self, Receiver, RecvTimeoutError, TryRecvError},
@@ -275,8 +277,15 @@ fn run(place: Place, fd: i32) -> Result<(), Fail> {
 /// Nomor bus untuk goggles di jaringan. Portnya berisi alamatnya.
 const NETWORK: i32 = -1;
 
+/// Goggles N3 in ADB/RNDIS mode also enumerates a standard USB interface, but N3 has no Share
+/// Liveview mode: its only source is the Screen Cast loopback adapter. Hide that decoy so Sync
+/// goggles cannot pick it.
+fn show_usb_goggles(name: &str, twglass: bool) -> bool {
+    twglass || name != "Goggles N3"
+}
+
 fn list(network: &BTreeSet<SocketAddrV4>) -> String {
-    let usb = usb::list().into_iter().map(|f| {
+    let usb = usb::list().into_iter().filter_map(|f| {
         let name = f
             .device
             .open()
@@ -287,21 +296,123 @@ fn list(network: &BTreeSet<SocketAddrV4>) -> String {
         } else {
             name
         };
-        json!({"bus": f.bus, "port": f.port, "name": name, "mbps": f.mbps, "twglass": f.twglass})
+        show_usb_goggles(&name, f.twglass).then(|| {
+            json!({"bus": f.bus, "port": f.port, "name": name, "mbps": f.mbps, "twglass": f.twglass})
+        })
     });
     let network = network.iter().map(|at| {
-        json!({"bus": NETWORK, "port": at.to_string(), "name": "DJI Goggles", "mbps": 0, "twglass": true})
+        // N3 lewat terusan ADB datang dari loopback; jaringan biasa tetap bernama umum.
+        let name = if at.ip().is_loopback() {
+            "DJI Goggles N3"
+        } else {
+            "DJI Goggles"
+        };
+        json!({"bus": NETWORK, "port": at.to_string(), "name": name, "mbps": 0, "twglass": true})
     });
     let all: Vec<_> = usb.chain(network).collect();
     json!({"adapters": all}).to_string()
 }
 
+/// Lokasi `adb`: $ADB, PATH, atau lokasi umum Android platform-tools saat aplikasi dibuka
+/// dari Finder/desktop dengan PATH pendek.
+fn adb_command() -> OsString {
+    if let Some(explicit) = std::env::var_os("ADB") {
+        return explicit;
+    }
+    let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
+    let mut candidates = vec![PathBuf::from(exe)];
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        candidates.push(home.join("Library/Android/sdk/platform-tools").join(exe));
+        candidates.push(home.join("Android/Sdk/platform-tools").join(exe));
+    }
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        candidates.push(Path::new(dir).join(exe));
+    }
+    candidates
+        .into_iter()
+        .find(|p| p.components().count() == 1 || p.is_file())
+        .unwrap_or_else(|| PathBuf::from(exe))
+        .into_os_string()
+}
+
+/// Nomor seri ADB N3 yang terpasang, atau None bila `adb` tidak ada / N3 tidak terlihat.
+fn n3_serial(adb: &OsStr) -> Option<String> {
+    let out = Command::new(adb)
+        .args(["devices", "-l"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .find(|l| l.contains("e3t_zv300") && l.split_whitespace().nth(1) == Some("device"))
+        .and_then(|l| l.split_whitespace().next())
+        .map(str::to_string)
+}
+
+/// Pastikan forward port Screen Cast N3 ada. `adb forward` dijalankan ulang setelah USB dicabut
+/// dan dicolok lagi bila forward-nya hilang. Diam saja bila adb atau N3 tidak ada.
+fn ensure_n3_forward(adb: &OsStr) -> bool {
+    let Some(serial) = n3_serial(adb) else {
+        return false;
+    };
+    let listed = Command::new(adb)
+        .args(["-s", &serial, "forward", "--list"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|o| {
+            o.status.success()
+                && String::from_utf8_lossy(&o.stdout).lines().any(|l| {
+                    let mut w = l.split_whitespace();
+                    matches!(
+                        (w.next(), w.next(), w.next(), w.next()),
+                        (Some(s), Some("tcp:47800"), Some("tcp:47800"), None) if s == serial
+                    )
+                })
+        });
+    if listed {
+        return true;
+    }
+    Command::new(adb)
+        .args(["-s", &serial, "forward", "tcp:47800", "tcp:47800"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// Daftar goggles setiap kali berubah. Baris "cari" di stdin juga mencarinya di jaringan.
 fn watch_list() {
     let commands = commands();
+    let adb = adb_command();
     let (mut network, mut last) = (BTreeSet::new(), String::new());
     let mut seen = Vec::new();
+    let mut next_forward = Instant::now();
     loop {
+        // N3 menyalakan bridge-nya dari menu/boot goggles; forward ADB dipasang sendiri di sini
+        // supaya cukup colok USB lalu aplikasi menemukannya tanpa ./tg.
+        if Instant::now() >= next_forward {
+            next_forward = Instant::now() + Duration::from_secs(2);
+            let at =
+                twglass::local().or_else(|| ensure_n3_forward(&adb).then(twglass::local).flatten());
+            match (at, network.contains(&twglass::LOCAL)) {
+                (Some(at), false) => {
+                    network.insert(at);
+                    last.clear();
+                }
+                (None, true) => {
+                    network.remove(&twglass::LOCAL);
+                    last.clear();
+                }
+                _ => {}
+            }
+        }
         // Nama hanya dibaca bila susunannya berubah, supaya goggles yang sedang dipakai tidak diganggu.
         let now: Vec<_> = usb::list()
             .into_iter()
@@ -366,4 +477,14 @@ fn usage() -> ExitCode {
     eprintln!("ark-goggles pantau\nark-goggles jalan --bus N --port 2.2 --gambar FD");
     eprintln!("ark-goggles jalan --bus -1 --port 192.168.4.1:47800 --gambar FD");
     ExitCode::from(2)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn n3_usb_biasa_tidak_ditawarkan() {
+        assert!(!super::show_usb_goggles("Goggles N3", false));
+        assert!(super::show_usb_goggles("Goggles N3", true));
+        assert!(super::show_usb_goggles("Goggles 3", false));
+    }
 }
