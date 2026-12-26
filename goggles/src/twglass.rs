@@ -284,7 +284,7 @@ fn receive(
     let nonce = crate::random() as u32;
     let [format, scale, fps] = match view {
         View::Screen => [1, 0, 0],
-        View::Camera => [2, scale, 30],
+        View::Camera => [2, scale, 60],
     };
     station.decoder.cut()?;
     put(&record(b"HELO", &[VERSION, nonce, format, scale, fps]))?;

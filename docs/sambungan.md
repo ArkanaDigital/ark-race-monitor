@@ -78,7 +78,9 @@ goggles dan dijangkau lewat ADB forward. Pada N3 dengan TWGlass terpasang:
   punya Share Liveview). `adb` dicari di `$ADB`, `PATH`, dan lokasi SDK umum macOS/Linux.
 - Di aplikasi, buka **Sumber video**, pilih sistem **Goggles**, jenis **With OSD**, lalu tekan **Sinkron goggles**.
   Karena yang ditangkap adalah layar goggles, **With OSD** ikut menampilkan DJI liveview, Analog FPV, dan HDZero.
-  **Camera only** memakai jalur NV12 yang sama seperti jaringan G3 (`--scale=4`), tetapi belum divalidasi di N3.
+  **Camera only** memakai jalur NV12 yang sama seperti jaringan G3 (`--scale=4`); di N3 sudah divalidasi
+  dengan O4 menyala (30 fps saat belum arm, diminta sampai 60 fps). Bridge N3 otomatis menukar
+  `stream_source_type` (1 untuk With OSD, 0 untuk Camera only) saat PC meminta salah satunya.
 
 Fallback tanpa auto-forward (misalnya ADB diurus manual): `./tg screencast --n3 --serve` dari repo TWGlass
 menyalakan bridge dan forward tetap; `./tg screencast --n3 --stop` menghentikannya. Forward tetap yang sama
