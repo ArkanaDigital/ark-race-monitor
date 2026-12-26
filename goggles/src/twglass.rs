@@ -399,9 +399,29 @@ fn endpoint(reply: &[u8], from: Ipv4Addr) -> Option<SocketAddrV4> {
     (ip == from && port > 0).then(|| SocketAddrV4::new(ip, port))
 }
 
+/// Alamat bridge N3 yang diteruskan lewat `adb forward` di komputer yang sama. TWGlass di N3
+/// mendengarkan di loopback perangkat; tombol Screen Cast di menus N3 menyalakannya, lalu
+/// `ark-goggles` meneruskan port ini lewat ADB.
+pub const LOCAL: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 47800);
+
+/// Apakah ada yang menerima sambungan TCP di alamat itu. Sambungan langsung ditutup, jadi bridge
+/// tidak memulai sesi gambar; hanya dipakai untuk menemukan N3 yang sudah diteruskan ke komputer.
+fn reachable(at: SocketAddrV4) -> bool {
+    TcpStream::connect_timeout(&SocketAddr::V4(at), Duration::from_millis(200)).is_ok()
+}
+
+/// N3 yang sudah diteruskan ke loopback komputer, atau None.
+pub fn local() -> Option<SocketAddrV4> {
+    reachable(LOCAL).then_some(LOCAL)
+}
+
 /// Tanya jaringan sekali: broadcast dulu, lalu tiap alamat, karena Wi-Fi goggles yang tidur melewatkan broadcast.
+/// N3 lewat `adb forward` ditambahkan bila port lokalnya menjawab.
 pub fn discover() -> BTreeSet<SocketAddrV4> {
     let mut found = BTreeSet::new();
+    if let Some(at) = local() {
+        found.insert(at);
+    }
     let Ok(socket) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else {
         return found;
     };
@@ -462,6 +482,18 @@ mod tests {
         assert_eq!(app[0].2, b"screencast");
         assert_eq!((app[2].0, app[2].1), (4, 15000));
         assert!(fields(&[0x0a, 200, 1]).is_empty());
+    }
+
+    #[test]
+    fn endpoint_lokal_n3_terdeteksi() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let at = match listener.local_addr().unwrap() {
+            SocketAddr::V4(at) => at,
+            _ => unreachable!(),
+        };
+        assert!(reachable(at));
+        drop(listener);
+        assert!(!reachable(at));
     }
 
     #[test]

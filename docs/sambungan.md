@@ -64,6 +64,26 @@ Tekan `P` untuk membuka panel **Performa**, lalu lihat dua kolom ini.
 - **Hilang** adalah jumlah potongan sampel yang terlewat karena Mac terlambat mengambil atau mendekodenya. Satu potongan lamanya 0,2 sampai 0,4 milidetik, cukup untuk merusak satu gambar. Kalau angkanya terus naik, tutup program lain yang berat atau kurangi jumlah sumber.
 - **Lewat** adalah jumlah gambar yang sudah digantikan gambar lebih baru sebelum sempat ditampilkan. Sesekali itu wajar.
 
+## Goggles N3
+
+Goggles N3 memakai jalur Screen Cast yang sama dengan Goggles 3 lewat jaringan, tetapi bridge-nya berjalan di
+goggles dan dijangkau lewat ADB forward. Pada N3 dengan TWGlass terpasang:
+
+- **Tanpa perintah host:** nyalakan Screen Cast dari **Mods → Screen Cast** di menu TWGlass N3 (default sudah
+  menyala saat boot; sakelar OFF tersimpan). Boot hook TWGlass N3 ikut menyalakan root ADB di USB. Bila N3
+  belum memasang boot hook TWGlass (atau `adb devices` tidak menampilkan N3), jalankan `./tg adb --persist`
+  sekali dari repo TWGlass.
+- Colok N3 ke USB. `ark-goggles` mendeteksi N3 ADB, memasang `adb forward tcp:47800 tcp:47800` sendiri, lalu
+  menambahkan **DJI Goggles N3** dari `127.0.0.1:47800` (antarmuka USB biasa N3 tidak ditawarkan karena N3 tidak
+  punya Share Liveview). `adb` dicari di `$ADB`, `PATH`, dan lokasi SDK umum macOS/Linux.
+- Di aplikasi, buka **Sumber video**, pilih sistem **Goggles**, jenis **With OSD**, lalu tekan **Sinkron goggles**.
+  Karena yang ditangkap adalah layar goggles, **With OSD** ikut menampilkan DJI liveview, Analog FPV, dan HDZero.
+  **Camera only** memakai jalur NV12 yang sama seperti jaringan G3 (`--scale=4`), tetapi belum divalidasi di N3.
+
+Fallback tanpa auto-forward (misalnya ADB diurus manual): `./tg screencast --n3 --serve` dari repo TWGlass
+menyalakan bridge dan forward tetap; `./tg screencast --n3 --stop` menghentikannya. Forward tetap yang sama
+dipakai auto-deteksi, jadi jangan jalankan keduanya bersamaan.
+
 ## Batas pemakaian
 
 Aplikasi ini hanya menerima. Pakai untuk video lomba yang pilotnya sudah setuju ditampilkan.
