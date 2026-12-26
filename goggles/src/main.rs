@@ -277,8 +277,15 @@ fn run(place: Place, fd: i32) -> Result<(), Fail> {
 /// Nomor bus untuk goggles di jaringan. Portnya berisi alamatnya.
 const NETWORK: i32 = -1;
 
+/// Goggles N3 in ADB/RNDIS mode also enumerates a standard USB interface, but N3 has no Share
+/// Liveview mode: its only source is the Screen Cast loopback adapter. Hide that decoy so Sync
+/// goggles cannot pick it.
+fn show_usb_goggles(name: &str, twglass: bool) -> bool {
+    twglass || name != "Goggles N3"
+}
+
 fn list(network: &BTreeSet<SocketAddrV4>) -> String {
-    let usb = usb::list().into_iter().map(|f| {
+    let usb = usb::list().into_iter().filter_map(|f| {
         let name = f
             .device
             .open()
@@ -289,7 +296,9 @@ fn list(network: &BTreeSet<SocketAddrV4>) -> String {
         } else {
             name
         };
-        json!({"bus": f.bus, "port": f.port, "name": name, "mbps": f.mbps, "twglass": f.twglass})
+        show_usb_goggles(&name, f.twglass).then(|| {
+            json!({"bus": f.bus, "port": f.port, "name": name, "mbps": f.mbps, "twglass": f.twglass})
+        })
     });
     let network = network.iter().map(|at| {
         // N3 lewat terusan ADB datang dari loopback; jaringan biasa tetap bernama umum.
@@ -468,4 +477,14 @@ fn usage() -> ExitCode {
     eprintln!("ark-goggles pantau\nark-goggles jalan --bus N --port 2.2 --gambar FD");
     eprintln!("ark-goggles jalan --bus -1 --port 192.168.4.1:47800 --gambar FD");
     ExitCode::from(2)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn n3_usb_biasa_tidak_ditawarkan() {
+        assert!(!super::show_usb_goggles("Goggles N3", false));
+        assert!(super::show_usb_goggles("Goggles N3", true));
+        assert!(super::show_usb_goggles("Goggles 3", false));
+    }
 }
