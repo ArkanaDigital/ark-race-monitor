@@ -290,7 +290,13 @@ fn list(network: &BTreeSet<SocketAddrV4>) -> String {
         json!({"bus": f.bus, "port": f.port, "name": name, "mbps": f.mbps, "twglass": f.twglass})
     });
     let network = network.iter().map(|at| {
-        json!({"bus": NETWORK, "port": at.to_string(), "name": "DJI Goggles", "mbps": 0, "twglass": true})
+        // N3 lewat terusan ADB datang dari loopback; jaringan biasa tetap bernama umum.
+        let name = if at.ip().is_loopback() {
+            "DJI Goggles N3"
+        } else {
+            "DJI Goggles"
+        };
+        json!({"bus": NETWORK, "port": at.to_string(), "name": name, "mbps": 0, "twglass": true})
     });
     let all: Vec<_> = usb.chain(network).collect();
     json!({"adapters": all}).to_string()

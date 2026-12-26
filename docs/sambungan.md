@@ -64,6 +64,21 @@ Tekan `P` untuk membuka panel **Performa**, lalu lihat dua kolom ini.
 - **Hilang** adalah jumlah potongan sampel yang terlewat karena Mac terlambat mengambil atau mendekodenya. Satu potongan lamanya 0,2 sampai 0,4 milidetik, cukup untuk merusak satu gambar. Kalau angkanya terus naik, tutup program lain yang berat atau kurangi jumlah sumber.
 - **Lewat** adalah jumlah gambar yang sudah digantikan gambar lebih baru sebelum sempat ditampilkan. Sesekali itu wajar.
 
+## Goggles N3
+
+Goggles N3 memakai jalur Screen Cast yang sama dengan Goggles 3 lewat jaringan. N3 tidak punya antarmuka kontrol
+USB TWGlass, jadi bridge-nya dinyalakan dari komputer lebih dulu:
+
+```bash
+./tg screencast --n3 --serve     # dari repo TWGlass; menyalakan capture layar N3 dan forward ADB 47800
+```
+
+Di aplikasi, buka **Sumber video** → pilih **Goggles** → **With OSD**, lalu tekan **Sinkron goggles**. N3 muncul
+sebagai **DJI Goggles N3** (jaringan, TWGlass) di alamat `127.0.0.1:47800`. Karena yang ditangkap adalah layar
+goggles, pilihan **With OSD** ikut menampilkan DJI liveview, Analog FPV, dan HDZero. **Camera only** memakai
+jalur NV12 yang sama seperti jaringan G3 (`--scale=4`), tetapi belum divalidasi di N3. Untuk menghentikan bridge
+dan forward-nya: `./tg screencast --n3 --stop`.
+
 ## Batas pemakaian
 
 Aplikasi ini hanya menerima. Pakai untuk video lomba yang pilotnya sudah setuju ditampilkan.
